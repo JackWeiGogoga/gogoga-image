@@ -1,0 +1,69 @@
+# gogoga Image
+
+**English** | [简体中文](https://github.com/JackWeiGogoga/gogoga-image/blob/main/README.zh-CN.md)
+
+Handle images in your notes the way Notion or Feishu Docs do: alignment, text wrapping, captions, several images side by side, crop and rotate, annotation, and template names for pasted images. Click an image for a toolbar. Images stay as standard Markdown image links, and the layout adds just one comment line, so they still show without the plugin.
+
+The interface follows Obsidian's language setting (English and Simplified Chinese). Works on desktop and mobile.
+
+> Image hosting is out of scope.
+
+## Install
+
+### Community plugins (recommended)
+
+Settings → Community plugins → turn off Restricted mode → Browse, search for **gogoga Image**, install and enable it.
+
+### Manual
+
+1. Open the [Releases page](https://github.com/JackWeiGogoga/gogoga-image/releases/latest) and download `main.js`, `manifest.json` and `styles.css` from **Assets** (not the Source code archive).
+2. In your vault folder, go to `.obsidian/plugins/`, create a folder named `gogoga-image` and put the three files in it.
+3. Restart Obsidian (or click refresh in Settings → Community plugins) and enable **gogoga Image**.
+
+## Usage
+
+Wherever a line holds exactly one image (`![[image.png]]` or `![](image.png)`), Live Preview and Reading view show it as an image block you can lay out.
+
+- **Select**: click an image to select it; a toolbar appears above it (below it when the image is at the top of the editor). Esc deselects, ↑ / ↓ move to the line above / below. Typing or pressing Enter while an image is selected starts a new line after it.
+- **Align**: left, center or right from the toolbar.
+- **Wrap text**: "Image on the left" / "Image on the right" in the toolbar. The text after the image flows around it, by default up to the next heading or horizontal rule; click the same button again to wrap only 1–5 paragraphs. Click an align button to stop wrapping.
+- **Caption**: the caption button lets you type under the image; Enter to finish, Esc to cancel.
+- **Width**: drag the handles on either side of a selected image. The width is written as Obsidian's own `|300`; centered images grow on both sides.
+- **Side by side**: drag an image to the left or right of another to put them in a row (up to 4; when a row is full the marker turns red and the drop is refused). Images in a row share one height and fill the line. Drag the gap between two images to change their widths, and double-click the gap (or click "Reset column widths" in the toolbar) to reset. Drag within a row to reorder; drag between two paragraphs to take an image out of the row and move it there.
+- **Delete, copy**: Backspace / Delete removes the selected image (only that one in a row); ⌘C / ⌘X copy or cut it together with its layout, and pasting elsewhere keeps the layout. Backspace at the start of the line after an image, or Delete at the end of the line before it, first selects the image instead of joining it with the text.
+- **Undo**: each layout change is one step; ⌘Z undoes it.
+- **Right-click menu** (also under "More" in the toolbar): view, copy image, show source, copy Markdown, open in new tab, open in default app, show in folder, take out of row, delete. Double-click an image to view it large.
+- **Show source**: "Show source" in the toolbar (or the right-click menu). The block turns into a text box showing the image line and the comment line below it, editable in place; Esc or clicking elsewhere closes it and writes changes back (⌘Z undoes them).
+- **Crop, rotate, flip**: "Edit image" in the toolbar (or the right-click menu). Crop freely or lock to the original ratio, 1:1, 4:3, 3:4 or 16:9; rotate 90° left or right, flip horizontally or vertically; ⌘Z / ⌘⇧Z (or the buttons) undo and redo step by step, and Reset starts over. Saving overwrites the image; press ⌘Z in the note to switch back to the original and ⌘⇧Z to redo (only the latest edit of an image), or click Undo in the notice, or later right-click the image and choose "Restore version before editing" (again to switch back). The version before editing is kept in the plugin cache, one per image, removed after 30 days, when the total passes 200 MB, or when the image is deleted; the original also goes to the trash per Obsidian's setting as a long-term fallback. PNG, JPG and WebP.
+- **Annotate**: "Annotate" in the toolbar. Rectangle, arrow, pen, text and mosaic, seven preset colors plus a custom one (a 60-color palette, recent colors and the system color picker) and three widths; the select tool moves or deletes an annotation (double-click text to edit it), ⌘Z / ⌘⇧Z undo and redo, and V R A P T M switch tools. It saves a new image (`name-annotated.png`, next to the original) and the link in your note points to it, keeping width, alignment and caption; the original is untouched. Click Annotate on that new image later and every annotation is still editable; saving overwrites the new image, and like a crop, ⌘Z in the note or "Restore version before editing" brings the previous version back (it also goes to the trash).
+- **Paste and drop images**: pasted screenshots and images dragged in from Finder / Explorer get a name from a template, `{note}-{date}-{seq}` by default (e.g. `beach-20261204-01.png`), go to Obsidian's attachment location, and the link gets its own line so it can be laid out.
+- **Download web images**: when you paste content with images from a web page or Word, the web images are downloaded to the attachment location, named with the template and linked locally (alt text and width kept). Failed ones keep their links and are listed in a notice. For existing notes, use the command "Download web images in this note". Right-click a downloaded image and choose "Restore web image" to switch back to the original URL (works even after the local file is deleted; ⌘Z undoes it).
+- **Compress when pasting**: pasted PNG screenshots can be converted to JPEG or WebP (WebP at high quality by default, barely distinguishable; switch to JPEG or turn it off in settings). If the result is larger, the PNG is kept.
+- **Clean up unused images**: the command "Clean up unused images" (or Find in settings) lists images not used by any note or canvas, with thumbnails and sizes; the ones you tick go to the trash per Obsidian's deletion setting. To avoid mistakes, an image whose file name appears anywhere in a note's text (HTML, other plugins' formats) and the original of an annotated image count as used.
+- **Large image thumbnails**: in Live Preview, large images far from the screen show a thumbnail first and switch to the original as you scroll near, so long notes stay smooth. Thumbnails live in the plugin's own `cache` folder, never in your notes or attachments; stale ones are removed at the next start.
+- **On phones**: tap an image to select it. Toolbar buttons and handles are larger; drag a handle to resize and drag a gap to change column widths. Swiping over an image scrolls the page and never moves the image. The edit and annotate windows fill the screen so you can crop and draw with a finger.
+
+## What is written to your file
+
+```markdown
+![[beach.png|300]]
+<!-- gogoga-image: {"a":"center","cap":"Figure 1 Beach"} -->
+
+![[one.png]]
+![[two.png]]
+![[three.png]]
+<!-- gogoga-image: {"row":3,"cols":[2,1,1]} -->
+```
+
+- Image links are unchanged; width uses Obsidian's own `|300`.
+- The comment line right below the images holds the layout: `a` alignment, `wrap` text wrap (`left` / `right`), `n` paragraphs to wrap, `row` images in the row, `cols` width ratios, `cap` caption. Images with the default layout (left-aligned, no caption) get no comment.
+- Without the plugin: Reading view hides the comment and shows the images one by one; Live Preview shows the comment line as text (Obsidian hides HTML comments only in Reading view).
+
+## Settings
+
+- **Lay out images in Live Preview** and **Show layout in Reading view and PDF export** can be turned off separately to get Obsidian's default display back.
+- **Use alt text as caption**: text written as `![[image.png|This is a caption]]` shows as a caption (off by default).
+- **Name pasted and dropped images with a template** and **File name template**: use `{note}` `{date}` `{time}` `{name}` `{seq}` `{md5:8}`. With `{seq}` the first unused number from 01 is taken; without it, -2 is added to a duplicate. Turn it off to let Obsidian handle pastes as usual.
+- **Download web images when pasting** (on by default), **Compress when pasting** (off / to JPEG / to WebP, WebP by default) and **Compression quality** (high / medium / low, high by default).
+- **Show thumbnails for large images first** (on by default), with a button to clear the cache; **Versions before editing**: shows how many are kept and their size, with a button to clear them; **Clean up unused images**: Find opens the list.
+- **Detect conflicting image plugins**: at startup, if other plugins also handle pasted images or image display, a notice lists them, with a button to open Community plugins and turn them off, or Don't show again. gogoga Image never turns other plugins off for you.

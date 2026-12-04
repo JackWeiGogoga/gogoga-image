@@ -1,0 +1,371 @@
+/**
+ * 裁剪、旋转、翻转：自由框选或锁比例；保存时覆盖原图，原图进回收站。
+ * 翻转按「屏幕上看到的」左右、上下翻；转过之后再翻也一样直观。
+ */
+
+import { type App, Modal, Notice, Platform, setIcon, setTooltip, type TFile } from "obsidian";
+import { fitRatio, flipRectH, flipRectV, type Handle, moveRect, type Rect, resizeRect, rotateRectCCW, rotateRectCW, round, turnedSize, type Xform } from "../core/crop";
+import { t } from "../i18n";
+import { canvasBytes, loadImage, mimeOf, overwriteKeepingTrash } from "./files";
+import { putBackup } from "./backups";
+import { restoreByHand } from "./edit-history";
+
+const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+interface Snap {
+  xf: Xform;
+  crop: Rect;
+  ratio: number | null;
+  ratioKey: string;
+}
+
+/** 按变换把原图画到 ctx：先转、再按屏幕方向翻 */
+function paintXform(ctx: CanvasRenderingContext2D, img: CanvasImageSource, W: number, H: number, xf: Xform): void {
+  const T = turnedSize(W, H, xf.rot);
+  ctx.translate(T.w / 2, T.h / 2);
+  ctx.scale(xf.flipH ? -1 : 1, xf.flipV ? -1 : 1);
+  ctx.rotate((xf.rot * Math.PI) / 2);
+  ctx.drawImage(img, -W / 2, -H / 2, W, H);
+}
+
+export class EditModal extends Modal {
+  private img: HTMLImageElement | null = null;
+  private xf: Xform = { rot: 0, flipH: false, flipV: false };
+  private crop: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private ratio: number | null = null;
+  private ratioKey = "free";
+  private scale = 1;
+  private canvas!: HTMLCanvasElement;
+  private wrap!: HTMLElement;
+  private box!: HTMLElement;
+  private sizeEl!: HTMLElement;
+  private ratioBtns = new Map<string, HTMLElement>();
+  private saving = false;
+  private past: Snap[] = [];
+  private future: Snap[] = [];
+  private undoBtn!: HTMLButtonElement;
+  private redoBtn!: HTMLButtonElement;
+  private readonly onResize = (): void => this.layout();
+
+  constructor(
+    app: App,
+    readonly file: TFile,
+    readonly onDone?: () => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("ggi-editor");
+    if (Platform.isMobile) this.modalEl.addClass("is-phone");
+    this.titleEl.setText(t.editImage);
+    const c = this.contentEl;
+    c.empty();
+    const bar = c.createDiv({ cls: "ggi-ed-bar" });
+    const ratios: [string, string, number | "orig" | null][] = [
+      ["free", t.ratioFree, null],
+      ["orig", t.ratioOrig, "orig"],
+      ["1:1", "1:1", 1],
+      ["4:3", "4:3", 4 / 3],
+      ["3:4", "3:4", 3 / 4],
+      ["16:9", "16:9", 16 / 9],
+    ];
+    const group = bar.createDiv({ cls: "ggi-ed-group" });
+    for (const [key, label, r] of ratios) {
+      const b = group.createEl("button", { cls: "ggi-ed-ratio", text: label, attr: { type: "button", "data-ratio": key } });
+      b.addEventListener("click", () => this.setRatio(key, r));
+      this.ratioBtns.set(key, b);
+    }
+    bar.createDiv({ cls: "ggi-tb-sep" });
+    const tool = (icon: string, label: string, run: () => void): HTMLButtonElement => {
+      const b = bar.createEl("button", { cls: "clickable-icon ggi-ed-btn", attr: { type: "button", "aria-label": label } });
+      setIcon(b, icon);
+      setTooltip(b, label);
+      b.addEventListener("click", run);
+      return b;
+    };
+    tool("rotate-ccw", t.rotateLeft, () => this.rotate(-1));
+    tool("rotate-cw", t.rotateRight, () => this.rotate(1));
+    tool("flip-horizontal-2", t.flipH, () => this.flip("h"));
+    tool("flip-vertical-2", t.flipV, () => this.flip("v"));
+    bar.createDiv({ cls: "ggi-tb-sep" });
+    this.undoBtn = tool("undo-2", t.undo, () => this.undo());
+    this.redoBtn = tool("redo-2", t.redo, () => this.redo());
+    tool("refresh-ccw", t.reset, () => {
+      this.commit();
+      this.reset();
+    });
+
+    const stage = c.createDiv({ cls: "ggi-ed-stage" });
+    this.wrap = stage.createDiv({ cls: "ggi-ed-wrap" });
+    this.canvas = this.wrap.createEl("canvas", { cls: "ggi-ed-canvas" });
+    this.box = this.wrap.createDiv({ cls: "ggi-crop" });
+    for (const h of HANDLES) this.box.createDiv({ cls: `ggi-crop-h is-${h}`, attr: { "data-h": h } });
+    this.box.addEventListener("pointerdown", (e) => this.onDown(e));
+
+    const foot = c.createDiv({ cls: "ggi-ed-foot" });
+    this.sizeEl = foot.createDiv({ cls: "ggi-ed-size" });
+    const cancel = foot.createEl("button", { text: t.cancel, attr: { type: "button" } });
+    cancel.addEventListener("click", () => this.close());
+    const save = foot.createEl("button", { cls: "mod-cta", text: t.save, attr: { type: "button" } });
+    save.addEventListener("click", () => void this.save());
+    const key = (mods: ("Mod" | "Shift")[], k: string, run: () => void): void => {
+      this.scope.register(mods, k, (e) => {
+        e.preventDefault();
+        run();
+        return false;
+      });
+    };
+    key(["Mod"], "z", () => this.undo());
+    key(["Mod", "Shift"], "z", () => this.redo());
+    key(["Mod"], "y", () => this.redo());
+    this.scope.register([], "Enter", (e) => {
+      e.preventDefault();
+      void this.save();
+      return false;
+    });
+
+    this.markRatio();
+    window.addEventListener("resize", this.onResize);
+    loadImage(this.app, this.file).then(
+      (img) => {
+        this.img = img;
+        this.reset();
+        this.past = [];
+        this.future = [];
+        this.markHistory();
+      },
+      () => {
+        new Notice(t.loadFailed);
+        this.close();
+      },
+    );
+  }
+
+  onClose(): void {
+    window.removeEventListener("resize", this.onResize);
+    this.contentEl.empty();
+  }
+
+  /** 测试用：当前状态 */
+  state(): { xf: Xform; crop: Rect; ratio: string; scale: number; undo: number; redo: number } {
+    return { xf: { ...this.xf }, crop: { ...this.crop }, ratio: this.ratioKey, scale: this.scale, undo: this.past.length, redo: this.future.length };
+  }
+
+  private snap(): Snap {
+    return { xf: { ...this.xf }, crop: { ...this.crop }, ratio: this.ratio, ratioKey: this.ratioKey };
+  }
+
+  private same(a: Snap, b: Snap): boolean {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  /** 改动之前调用：记一步 */
+  private commit(): void {
+    if (!this.img) return;
+    this.past.push(this.snap());
+    if (this.past.length > 200) this.past.shift();
+    this.future = [];
+    this.markHistory();
+  }
+
+  private apply(s: Snap): void {
+    this.xf = { ...s.xf };
+    this.crop = { ...s.crop };
+    this.ratio = s.ratio;
+    this.ratioKey = s.ratioKey;
+    this.markRatio();
+    this.layout();
+    this.markHistory();
+  }
+
+  private undo(): void {
+    const s = this.past.pop();
+    if (!s) return;
+    this.future.push(this.snap());
+    this.apply(s);
+  }
+
+  private redo(): void {
+    const s = this.future.pop();
+    if (!s) return;
+    this.past.push(this.snap());
+    this.apply(s);
+  }
+
+  private markHistory(): void {
+    if (!this.undoBtn) return;
+    this.undoBtn.disabled = this.past.length === 0;
+    this.redoBtn.disabled = this.future.length === 0;
+  }
+
+  private dims(): { W: number; H: number; T: { w: number; h: number } } {
+    const W = this.img?.naturalWidth ?? 1;
+    const H = this.img?.naturalHeight ?? 1;
+    return { W, H, T: turnedSize(W, H, this.xf.rot) };
+  }
+
+  private reset(): void {
+    if (!this.img) return;
+    this.xf = { rot: 0, flipH: false, flipV: false };
+    const { T } = this.dims();
+    this.crop = { x: 0, y: 0, w: T.w, h: T.h };
+    this.ratio = null;
+    this.ratioKey = "free";
+    this.markRatio();
+    this.layout();
+  }
+
+  private setRatio(key: string, r: number | "orig" | null): void {
+    if (!this.img) return;
+    this.commit();
+    const { W, H, T } = this.dims();
+    this.ratioKey = key;
+    this.ratio = r === "orig" ? (this.xf.rot % 2 ? H / W : W / H) : r;
+    if (this.ratio) this.crop = fitRatio(T.w, T.h, this.ratio);
+    this.markRatio();
+    this.layout();
+  }
+
+  private markRatio(): void {
+    for (const [k, b] of this.ratioBtns) b.toggleClass("is-active", k === this.ratioKey);
+  }
+
+  private rotate(dir: 1 | -1): void {
+    if (!this.img) return;
+    this.commit();
+    const { T } = this.dims();
+    this.crop = dir > 0 ? rotateRectCW(this.crop, T.w, T.h) : rotateRectCCW(this.crop, T.w, T.h);
+    // 图已经单向翻过时，屏幕上的顺时针等于原图的逆时针
+    const step = this.xf.flipH !== this.xf.flipV ? -dir : dir;
+    this.xf.rot = (((this.xf.rot + step) % 4) + 4) % 4 as Xform["rot"];
+    if (this.ratio) this.ratio = 1 / this.ratio;
+    this.layout();
+  }
+
+  private flip(axis: "h" | "v"): void {
+    if (!this.img) return;
+    this.commit();
+    const { T } = this.dims();
+    if (axis === "h") {
+      this.xf.flipH = !this.xf.flipH;
+      this.crop = flipRectH(this.crop, T.w);
+    } else {
+      this.xf.flipV = !this.xf.flipV;
+      this.crop = flipRectV(this.crop, T.h);
+    }
+    this.layout();
+  }
+
+  /** 按舞台大小重画预览、放裁剪框 */
+  private layout(): void {
+    if (!this.img) return;
+    const stage = this.wrap.parentElement!;
+    const { W, H, T } = this.dims();
+    const sw = Math.max(50, stage.clientWidth - 32);
+    const sh = Math.max(50, stage.clientHeight - 32);
+    this.scale = Math.min(sw / T.w, sh / T.h, 2);
+    const dw = Math.round(T.w * this.scale);
+    const dh = Math.round(T.h * this.scale);
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.round(dw * dpr);
+    this.canvas.height = Math.round(dh * dpr);
+    this.canvas.style.width = `${dw}px`;
+    this.canvas.style.height = `${dh}px`;
+    this.wrap.style.width = `${dw}px`;
+    this.wrap.style.height = `${dh}px`;
+    const ctx = this.canvas.getContext("2d");
+    if (ctx) {
+      ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr, 0, 0);
+      ctx.imageSmoothingQuality = "high";
+      paintXform(ctx, this.img, W, H, this.xf);
+    }
+    this.placeBox();
+  }
+
+  private placeBox(): void {
+    const s = this.scale;
+    const r = this.crop;
+    this.box.style.left = `${r.x * s}px`;
+    this.box.style.top = `${r.y * s}px`;
+    this.box.style.width = `${r.w * s}px`;
+    this.box.style.height = `${r.h * s}px`;
+    const c = round(r);
+    this.sizeEl.setText(`${c.w} × ${c.h}`);
+  }
+
+  private onDown(e: PointerEvent): void {
+    if (!this.img || e.button !== 0) return;
+    e.preventDefault();
+    const target = e.target as HTMLElement;
+    const hd = target.dataset.h as Handle | undefined;
+    const start = { ...this.crop };
+    const before = this.snap();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const { T } = this.dims();
+    target.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent): void => {
+      const dx = (ev.clientX - x0) / this.scale;
+      const dy = (ev.clientY - y0) / this.scale;
+      this.crop = hd ? resizeRect(start, hd, dx, dy, T.w, T.h, this.ratio) : moveRect(start, dx, dy, T.w, T.h);
+      this.placeBox();
+    };
+    const up = (): void => {
+      // 拖完才记一步（没动就不记）
+      if (!this.same(before, this.snap())) {
+        this.past.push(before);
+        this.future = [];
+        this.markHistory();
+      }
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  }
+
+  private async save(): Promise<void> {
+    if (!this.img || this.saving) return;
+    const { W, H, T } = this.dims();
+    const c = round(this.crop);
+    const same = this.xf.rot === 0 && !this.xf.flipH && !this.xf.flipV && c.x <= 0 && c.y <= 0 && c.w >= T.w && c.h >= T.h;
+    if (same) return this.close();
+    this.saving = true;
+    try {
+      const out = createEl("canvas");
+      out.width = Math.max(1, c.w);
+      out.height = Math.max(1, c.h);
+      const ctx = out.getContext("2d")!;
+      ctx.imageSmoothingQuality = "high";
+      ctx.translate(-c.x, -c.y);
+      paintXform(ctx, this.img, W, H, this.xf);
+      const bytes = await canvasBytes(out, mimeOf(this.file.extension));
+      await overwriteKeepingTrash(this.app, this.file, bytes, (old) => putBackup(this.file, old));
+      this.close();
+      this.onDone?.();
+      savedNotice(this.file);
+    } catch (err) {
+      console.error("[gogoga-image] save failed", err);
+      new Notice(t.saveFailed);
+      this.saving = false;
+    }
+  }
+}
+
+/** 保存后几秒内能一键撤回；之后在右键菜单「恢复编辑前的版本」 */
+export function savedNotice(f: TFile): Notice {
+  const frag = createFragment();
+  const box = frag.createDiv({ cls: "ggi-saved" });
+  box.createSpan({ text: t.editSaved });
+  const btn = box.createEl("button", { cls: "mod-cta ggi-saved-undo", text: t.undo, attr: { type: "button" } });
+  const n = new Notice(frag, 8000);
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    n.hide();
+    void restoreByHand(f).then((ok) => new Notice(ok ? t.restored : t.restoreFailed));
+  });
+  return n;
+}

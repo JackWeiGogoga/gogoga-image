@@ -1,0 +1,229 @@
+/* gogoga Image：图片块的排版（实时预览 .ggi-lp、阅读视图共用 .ggi-block） */
+
+/* ---------- 块 ---------- */
+/* 实时预览里部件的上下边距不会被编辑器量进去，只能用 padding */
+/* 编辑器会把块级部件设成 display: block：对齐靠图片外框的左右 margin，不靠外层 flex */
+.ggi-block { --ggi-gap: 6px; position: relative; display: block; padding: 0.35em 0; }
+.ggi-figure { position: relative; display: flex; flex-direction: column; width: fit-content; max-width: 100%; }
+.ggi-a-center > .ggi-figure { margin-left: auto; margin-right: auto; }
+.ggi-a-right > .ggi-figure { margin-left: auto; }
+.ggi-imgs { display: flex; gap: var(--ggi-gap); }
+.ggi-cell { position: relative; min-width: 0; max-width: 100%; }
+/* 阅读视图里用的是 Obsidian 自己的图片元素（点开放大、右键菜单都还在），外面包着一层 span */
+.ggi-cell > .internal-embed { display: block; }
+.ggi-row .ggi-cell > .internal-embed { width: 100%; height: 100%; }
+.ggi-block img { display: block; max-width: 100%; height: auto; margin: 0; border-radius: 4px; }
+.ggi-cell.has-w { width: var(--ggi-w); }
+.ggi-cell.has-w img { width: 100%; height: var(--ggi-h, auto); }
+
+/* 题注：不撑宽，跟着图片宽度折行 */
+.ggi-cap { width: 0; min-width: 100%; margin-top: 0.45em; text-align: center; font-size: var(--font-smaller, 0.875em); line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
+.ggi-cap.is-hidden { display: none; }
+.ggi-block input.ggi-cap-input { width: 0; min-width: 100%; margin-top: 0.35em; text-align: center; font-size: var(--font-smaller, 0.875em); }
+
+/* ---------- 并排：等高排满，宽高比靠变量 ---------- */
+.ggi-row > .ggi-figure { width: 100%; }
+.ggi-row .ggi-cell { flex: var(--ggi-grow, 1.5) 1 0; aspect-ratio: var(--ggi-ar, 1.5); overflow: visible; }
+.ggi-row .ggi-cell img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- 环绕：块本身高度是 0，图片浮出去，后面的段落绕着排 ---------- */
+.ggi-block.ggi-wrap-left, .ggi-block.ggi-wrap-right { padding: 0; }
+.ggi-wrap-left > .ggi-figure { float: left; margin: 0.3em 1.4em 0.6em 0; max-width: 60%; }
+.ggi-wrap-right > .ggi-figure { float: right; margin: 0.3em 0 0.6em 1.4em; max-width: 60%; }
+.markdown-preview-view .ggi-clear { clear: both; }
+
+/* ---------- 找不到的图 ---------- */
+.ggi-cell.is-missing { display: flex; align-items: center; justify-content: center; min-height: 80px; min-width: 160px; border: 1px dashed var(--background-modifier-border); border-radius: 4px; }
+.ggi-missing { padding: 0.8em; color: var(--text-faint); font-size: var(--font-smaller, 0.875em); text-align: center; overflow-wrap: anywhere; }
+
+/* ---------- 实时预览：选中、框选 ---------- */
+.ggi-lp .ggi-cell { cursor: default; }
+.ggi-lp .ggi-cell.is-selected::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--interactive-accent); border-radius: 6px; pointer-events: none; }
+.ggi-lp.is-in-range .ggi-cell::after { content: ""; position: absolute; inset: 0; background: var(--text-selection); border-radius: 4px; pointer-events: none; }
+.cm-editor.ggi-has-selected .cm-content { caret-color: transparent; }
+.cm-editor.ggi-has-selected .cm-cursorLayer { visibility: hidden; }
+.ggi-lp.is-dragging .ggi-cell.is-selected { opacity: 0.35; }
+.ggi-lp.is-resizing, .ggi-lp.is-resizing * { cursor: ew-resize; }
+
+/* ---------- 工具条 ---------- */
+.ggi-toolbar {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  white-space: nowrap;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-s);
+}
+.ggi-a-left .ggi-toolbar { left: 0; transform: none; }
+.ggi-a-right .ggi-toolbar { left: auto; right: 0; transform: none; }
+.ggi-wrap-left .ggi-toolbar { left: 0; transform: none; }
+.ggi-wrap-right .ggi-toolbar { left: auto; right: 0; transform: none; }
+.ggi-toolbar.is-below { bottom: auto; top: calc(100% + 8px); }
+.ggi-toolbar > button.ggi-tb-btn { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+.ggi-toolbar > button.ggi-tb-btn.is-active { color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.ggi-toolbar > button.ggi-tb-btn svg { width: 16px; height: 16px; }
+.ggi-tb-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--background-modifier-border); }
+
+/* ---------- 手柄：单图左右边改宽，并排缝改列宽 ---------- */
+.ggi-handle { position: absolute; top: 50%; width: 8px; height: 44px; margin-top: -22px; z-index: 4; border-radius: 4px; background: var(--interactive-accent); border: 2px solid var(--background-primary); cursor: ew-resize; }
+.ggi-handle.is-left { left: -6px; }
+.ggi-handle.is-right { right: -6px; }
+.ggi-gap { position: absolute; top: 0; bottom: 0; right: calc(-6px - var(--ggi-gap) / 2); width: 12px; z-index: 4; cursor: col-resize; }
+.ggi-gap::after { content: ""; position: absolute; left: 5px; top: 25%; bottom: 25%; width: 2px; border-radius: 1px; background: var(--interactive-accent); }
+
+/* ---------- 拖动 ---------- */
+.ggi-ghost { position: fixed; left: 0; top: 0; z-index: var(--layer-dragged-item, 80); width: 120px; pointer-events: none; opacity: 0.85; border-radius: 6px; overflow: hidden; box-shadow: var(--shadow-l); transform: translate(calc(var(--x) + 12px), calc(var(--y) + 12px)); }
+.ggi-ghost img { display: block; width: 100%; }
+.ggi-drop-mark { position: fixed; left: var(--x); top: var(--y); width: var(--w); height: var(--h); z-index: var(--layer-dragged-item, 80); border-radius: 2px; background: var(--interactive-accent); pointer-events: none; }
+.ggi-drop-mark.is-bad { background: var(--text-error); }
+.ggi-drop-mark.is-hidden { display: none; }
+
+/* ---------- 看大图（core/image-viewer.ts，和表格、脑图同一份） ---------- */
+.ggi-lightbox { position: fixed; inset: 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; overflow: hidden; background: rgba(0, 0, 0, 0.78); cursor: zoom-out; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ggi-lightbox img { max-width: 92vw; max-height: 92vh; object-fit: contain; border-radius: 6px; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5); }
+.ggi-lightbox.is-ready img { position: absolute; left: 0; top: 0; width: var(--iv-w) !important; height: var(--iv-h) !important; max-width: none !important; max-height: none !important; margin: 0 !important; transform: translate(var(--iv-x), var(--iv-y)); cursor: zoom-in; }
+.ggi-lightbox.is-pannable img { cursor: grab; }
+.ggi-lightbox.is-dragging, .ggi-lightbox.is-dragging img { cursor: grabbing; }
+.ggi-lightbox > button.ggi-lightbox-close.ggi-lightbox-close { position: absolute; top: calc(12px + max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px))); right: calc(12px + max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px))); z-index: 1; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 24px; line-height: 36px; text-align: center; cursor: pointer; }
+.ggi-lightbox > button.ggi-lightbox-close.ggi-lightbox-close:hover { background: rgba(0, 0, 0, 0.8); }
+
+/* 编辑器给块部件加了 contain: paint !important：会裁掉块外面的工具条、把浮动的图关在块里（文字绕不过去） */
+.markdown-source-view.mod-cm6 .cm-content > .ggi-lp { contain: none !important; }
+/* 后面的行是 position: relative，会盖在浮动的图上、点不到 */
+.ggi-lp.ggi-wrap-left > .ggi-figure, .ggi-lp.ggi-wrap-right > .ggi-figure { z-index: 1; }
+
+/* 触屏：手柄和缝自己处理拖动（不让页面滚），按钮、手柄放大好点 */
+.ggi-handle, .ggi-gap { touch-action: none; }
+.is-mobile .ggi-toolbar > button.ggi-tb-btn { width: 36px; height: 36px; }
+.is-mobile .ggi-toolbar > button.ggi-tb-btn svg { width: 18px; height: 18px; }
+.is-mobile .ggi-handle { width: 14px; height: 56px; margin-top: -28px; }
+.is-mobile .ggi-handle.is-left { left: -9px; }
+.is-mobile .ggi-handle.is-right { right: -9px; }
+
+/* ---------- 编辑、标注弹窗 ---------- */
+.modal.ggi-editor { width: min(1100px, 94vw); height: min(820px, 90vh); max-width: none; max-height: none; display: flex; flex-direction: column; padding: 14px 16px 12px; }
+.modal.ggi-editor.is-phone { width: 100vw; height: 100%; border-radius: 0; padding: 10px 8px calc(8px + var(--safe-area-inset-bottom, 0px)); }
+.modal.ggi-editor .modal-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.ggi-ed-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.ggi-ed-group { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--background-secondary); }
+.ggi-ed-ratio { height: 28px; padding: 0 10px; font-size: var(--font-ui-small); box-shadow: none; background: transparent; }
+.ggi-ed-ratio.is-active { background: var(--background-primary); color: var(--text-normal); box-shadow: var(--shadow-xs, 0 1px 2px rgba(0,0,0,.12)); }
+.ggi-ed-btn { width: 32px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.ggi-ed-btn.is-active { color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.ggi-ed-btn.is-disabled { opacity: 0.35; pointer-events: none; }
+.ggi-ed-bar .ggi-tb-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--background-modifier-border); }
+.ggi-ed-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; background: repeating-conic-gradient(var(--background-secondary) 0 25%, var(--background-primary) 0 50%) 0 0 / 16px 16px; }
+.ggi-ed-wrap { position: relative; flex: none; }
+.ggi-ed-canvas { display: block; }
+.ggi-ed-foot { display: flex; align-items: center; gap: 8px; }
+.ggi-ed-size { flex: 1; color: var(--text-muted); font-size: var(--font-ui-small); }
+
+/* 裁剪框：外面压暗，三分线，八个手柄 */
+.ggi-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); outline: 1px solid rgba(255, 255, 255, 0.9); cursor: move; touch-action: none;
+  background-image: linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,.35)), linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,.35)), linear-gradient(90deg, rgba(255,255,255,.35), rgba(255,255,255,.35)), linear-gradient(90deg, rgba(255,255,255,.35), rgba(255,255,255,.35));
+  background-size: 100% 1px, 100% 1px, 1px 100%, 1px 100%; background-position: 0 33.33%, 0 66.67%, 33.33% 0, 66.67% 0; background-repeat: no-repeat; }
+.ggi-crop-h { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 3px; background: #fff; border: 1px solid rgba(0,0,0,.35); touch-action: none; }
+.is-phone .ggi-crop-h { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+.ggi-crop-h.is-nw { left: 0; top: 0; cursor: nwse-resize; }
+.ggi-crop-h.is-n { left: 50%; top: 0; cursor: ns-resize; }
+.ggi-crop-h.is-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.ggi-crop-h.is-e { left: 100%; top: 50%; cursor: ew-resize; }
+.ggi-crop-h.is-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.ggi-crop-h.is-s { left: 50%; top: 100%; cursor: ns-resize; }
+.ggi-crop-h.is-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.ggi-crop-h.is-w { left: 0; top: 50%; cursor: ew-resize; }
+
+/* 标注 */
+.ggi-an-canvas { touch-action: none; cursor: crosshair; }
+.ggi-an-canvas[data-tool="select"] { cursor: default; }
+.ggi-an-canvas[data-tool="text"] { cursor: text; }
+.ggi-an-dot { width: var(--d); height: var(--d); border-radius: 50%; background: var(--text-normal); }
+.ggi-an-text { position: absolute; z-index: 2; min-width: 40px; margin: 0; padding: 0; border: 1px dashed var(--interactive-accent); border-radius: 2px; background: rgba(255, 255, 255, 0.15); font-weight: 600; line-height: 1.3; resize: none; overflow: hidden; white-space: pre; box-shadow: none; }
+.is-phone .ggi-ed-bar { flex-wrap: nowrap; overflow-x: auto; }
+.is-phone .ggi-ed-btn { width: 38px; height: 38px; flex: none; }
+
+/* 冲突提示 */
+.ggi-conflict { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.ggi-conflict p { margin: 0; }
+.ggi-conflict-btns { display: flex; gap: 8px; margin-top: 4px; }
+.ggi-conflict-setting p { margin: 0 0 6px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.ggi-an-text.is-measuring { width: auto !important; height: auto !important; }
+
+/* 清理未引用的图片 */
+.modal.ggi-cleanup { width: min(640px, 94vw); height: min(720px, 86vh); display: flex; flex-direction: column; }
+.ggi-cleanup .modal-content { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 10px; }
+.ggi-cl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ggi-cl-status { color: var(--text-muted); font-size: var(--font-ui-small); }
+.ggi-cl-all { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--font-ui-small); cursor: pointer; }
+.ggi-cl-list { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
+.ggi-cl-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--background-modifier-border); cursor: pointer; }
+.ggi-cl-row:last-child { border-bottom: none; }
+.ggi-cl-row:hover { background: var(--background-modifier-hover); }
+.ggi-cl-thumb { width: 56px; height: 42px; object-fit: cover; border-radius: 4px; background: var(--background-secondary); flex: none; }
+.ggi-cl-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ggi-cl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ggi-cl-path { color: var(--text-faint); font-size: var(--font-ui-smaller); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ggi-cl-foot { display: flex; align-items: center; gap: 8px; }
+.ggi-cl-hint { flex: 1; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.is-phone .ggi-cl-foot, .is-mobile .ggi-cl-foot { flex-wrap: wrap; }
+.is-mobile .ggi-cl-hint { flex-basis: 100%; }
+
+/* 保存后的撤销提示 */
+.ggi-saved { display: flex; align-items: center; gap: 12px; }
+.ggi-saved-undo { flex: none; }
+.ggi-ed-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* 颜色、粗细按钮：盖过 Obsidian 的 button:not(.clickable-icon) 底色和阴影 */
+.ggi-annot button.ggi-an-color { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 50%; background: var(--c); border: 2px solid var(--background-primary); box-shadow: 0 0 0 1px var(--background-modifier-border); cursor: pointer; }
+.ggi-annot button.ggi-an-color:hover { background: var(--c); transform: scale(1.1); }
+.ggi-annot button.ggi-an-color.is-active { box-shadow: 0 0 0 2px var(--interactive-accent); }
+.ggi-annot button.ggi-an-size { width: 30px; height: 30px; min-width: 0; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; box-shadow: none; border: none; cursor: pointer; }
+.ggi-annot button.ggi-an-size:hover { background: var(--background-modifier-hover); }
+.ggi-annot button.ggi-an-size.is-active { background: var(--background-modifier-hover); }
+
+/* 自定义颜色按钮：没选自定义时是彩虹圈，选了就是那个颜色 */
+.ggi-annot button.ggi-an-custom { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid var(--background-primary); background: conic-gradient(#e5373b, #f5d90a, #2fb45a, #2fb4c8, #2f80ed, #9b51e0, #e5373b); box-shadow: 0 0 0 1px var(--background-modifier-border); cursor: pointer; position: relative; }
+.ggi-annot button.ggi-an-custom:hover { transform: scale(1.1); }
+.ggi-annot button.ggi-an-custom.has-color { background: var(--c); }
+.ggi-annot button.ggi-an-custom.has-color::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--background-primary); background: conic-gradient(#e5373b, #f5d90a, #2fb45a, #2f80ed, #9b51e0, #e5373b); }
+.ggi-annot button.ggi-an-custom.is-active, .ggi-annot button.ggi-an-custom.is-open { box-shadow: 0 0 0 2px var(--interactive-accent); }
+.ggi-annot .ggi-ed-bar { gap: 6px; }
+.ggi-annot .ggi-ed-bar .ggi-tb-sep { margin: 0 6px; }
+
+/* 自定义颜色色板（照脑图的色板） */
+.ggi-palette { position: absolute; left: var(--ggi-pl-x, 0); top: var(--ggi-pl-y, 0); z-index: 10; padding: 10px; border-radius: 10px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-l); font-size: 12px; user-select: none; }
+.ggi-palette-grid { display: grid; grid-template-columns: repeat(10, 20px); gap: 4px; }
+.ggi-palette-title { margin: 10px 0 5px; color: var(--text-muted); font-size: 11px; }
+.ggi-palette-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.ggi-palette button.ggi-palette-swatch { all: unset; box-sizing: border-box; width: 20px; height: 20px; border-radius: 4px; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); transition: transform 0.08s; }
+.ggi-palette button.ggi-palette-swatch:hover { transform: scale(1.15); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.ggi-palette button.ggi-palette-swatch.is-current { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.ggi-palette-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.ggi-palette-current { display: flex; align-items: center; gap: 6px; }
+.ggi-palette-preview { width: 26px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.ggi-palette-hex { font-family: var(--font-monospace); color: var(--text-muted); font-size: 11px; }
+.ggi-palette button.ggi-palette-custom { all: unset; cursor: pointer; color: var(--text-accent); font-size: 12px; padding: 2px 6px; border-radius: 4px; }
+.ggi-palette button.ggi-palette-custom:hover { background: var(--background-modifier-hover); }
+.ggi-palette-native { position: fixed; left: -100px; top: -100px; width: 1px; height: 1px; opacity: 0; }
+.ggi-an-colors { display: flex; align-items: center; gap: 9px; margin: 0 4px; }
+.modal.ggi-annot { position: relative; }
+
+/* 显示源码：图片块原地换成文字框 */
+.ggi-lp.is-source .ggi-figure, .ggi-lp.is-source .ggi-toolbar, .ggi-lp.is-source .ggi-handle { display: none !important; }
+.ggi-lp textarea.ggi-src {
+  display: block; width: 100%; box-sizing: border-box; resize: none; overflow: hidden; margin: 2px 0;
+  padding: 6px 8px; border-radius: var(--radius-s, 4px); border: 1px solid var(--interactive-accent);
+  background: var(--background-primary-alt); color: var(--text-normal);
+  font-family: var(--font-monospace); font-size: var(--code-size, 0.875em); line-height: 1.6; white-space: pre-wrap;
+}
+/* 编辑器把光标设成透明（它自己画光标），图片块里的输入框要自己设回来 */
+.ggi-lp textarea.ggi-src, .ggi-lp input.ggi-cap-input { caret-color: var(--caret-color, var(--text-normal)); }
+.ggi-lp textarea.ggi-src.is-measuring { height: auto !important; }

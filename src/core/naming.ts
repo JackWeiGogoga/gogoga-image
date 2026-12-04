@@ -1,0 +1,153 @@
+/**
+ * 粘贴、拖入图片的文件名模板。
+ * 变量：{笔记名} {日期} {时间} {原名} {序号} {md5:8}（英文别名 {note} {date} {time} {name} {seq} {md5:8}）。
+ * {序号} 两位起，从 01 开始找没被占用的；模板里没有 {序号} 时重名在后面加 -2、-3。
+ */
+
+export const DEFAULT_TEMPLATE = "{笔记名}-{日期}-{序号}";
+
+export interface NameVars {
+  note: string;
+  date: Date;
+  /** 原文件名（不带扩展名）；截图粘贴时一般是 image */
+  orig: string;
+  /** 用到 {md5:n} 时才需要 */
+  bytes?: Uint8Array;
+}
+
+const pad = (n: number, w = 2): string => String(n).padStart(w, "0");
+
+/** 文件名里不能有的字符换成 -，首尾的点和空白去掉 */
+export function sanitize(name: string): string {
+  return name
+    .replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[\s.]+|[\s.]+$/g, "");
+}
+
+export function hasSeq(tpl: string): boolean {
+  return /\{(序号|seq)\}/i.test(tpl);
+}
+
+/** 按模板拼出文件名（不带扩展名） */
+export function renderName(tpl: string, v: NameVars, seq: number): string {
+  const d = v.date;
+  let hash: string | null = null;
+  const out = (tpl.trim() || DEFAULT_TEMPLATE).replace(/\{([^{}:]+)(?::(\d+))?\}/g, (all, key: string, arg?: string) => {
+    switch (key.toLowerCase()) {
+      case "笔记名":
+      case "note":
+        return v.note;
+      case "日期":
+      case "date":
+        return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+      case "时间":
+      case "time":
+        return `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      case "原名":
+      case "name":
+        return v.orig;
+      case "序号":
+      case "seq":
+        return pad(seq);
+      case "md5": {
+        hash ??= md5(v.bytes ?? new Uint8Array());
+        const n = arg ? Math.max(1, Math.min(32, Number(arg))) : 32;
+        return hash.slice(0, n);
+      }
+      default:
+        return all;
+    }
+  });
+  return sanitize(out) || "image";
+}
+
+/**
+ * 找一个没被占用的名字：exists(name) 判断「文件夹里已有 name.ext」。
+ * 有 {序号} 就从 01 往上数；没有就先试原样，再加 -2、-3……
+ */
+export function pickName(tpl: string, v: NameVars, exists: (base: string) => boolean): string {
+  if (hasSeq(tpl)) {
+    for (let i = 1; i < 10000; i++) {
+      const n = renderName(tpl, v, i);
+      if (!exists(n)) return n;
+    }
+  }
+  const base = renderName(tpl, v, 1);
+  if (!exists(base)) return base;
+  for (let i = 2; i < 10000; i++) if (!exists(`${base}-${i}`)) return `${base}-${i}`;
+  return `${base}-${Date.now()}`;
+}
+
+/** 图片 MIME → 扩展名 */
+export function extOfMime(mime: string): string | null {
+  const m: Record<string, string> = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/svg+xml": "svg",
+    "image/bmp": "bmp",
+    "image/avif": "avif",
+  };
+  return m[mime.toLowerCase()] ?? null;
+}
+
+/* ---------- md5（文件名里的 {md5:8}；手机上没有 node 的 crypto，自己算） ---------- */
+
+const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0);
+
+export function md5(data: Uint8Array): string {
+  const len = data.length;
+  const total = (((len + 8) >>> 6) + 1) << 6;
+  const buf = new Uint8Array(total);
+  buf.set(data);
+  buf[len] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(total - 8, (len << 3) >>> 0, true);
+  dv.setUint32(total - 4, Math.floor(len / 0x20000000), true);
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+  const M = new Uint32Array(16);
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+    let a = a0;
+    let b = b0;
+    let c = c0;
+    let d = d0;
+    for (let i = 0; i < 64; i++) {
+      let f: number;
+      let g: number;
+      if (i < 16) {
+        f = (b & c) | (~b & d);
+        g = i;
+      } else if (i < 32) {
+        f = (d & b) | (~d & c);
+        g = (5 * i + 1) % 16;
+      } else if (i < 48) {
+        f = b ^ c ^ d;
+        g = (3 * i + 5) % 16;
+      } else {
+        f = c ^ (b | ~d);
+        g = (7 * i) % 16;
+      }
+      const tmp = d;
+      d = c;
+      c = b;
+      const x = (a + f + K[i] + M[g]) >>> 0;
+      b = (b + ((x << S[i]) | (x >>> (32 - S[i])))) >>> 0;
+      a = tmp;
+    }
+    a0 = (a0 + a) >>> 0;
+    b0 = (b0 + b) >>> 0;
+    c0 = (c0 + c) >>> 0;
+    d0 = (d0 + d) >>> 0;
+  }
+  const out = new DataView(new ArrayBuffer(16));
+  [a0, b0, c0, d0].forEach((v, i) => out.setUint32(i * 4, v, true));
+  return Array.from(new Uint8Array(out.buffer), (b) => b.toString(16).padStart(2, "0")).join("");
+}

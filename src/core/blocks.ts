@@ -1,0 +1,365 @@
+/**
+ * 笔记里的图片块：认图片行、认后面那一行注释、写回。纯 TS，不碰 Obsidian。
+ *
+ * 文件格式（见方案「存储格式」）：
+ *   ![[a.png|300]]                                  ← 图片行：顶格、一行只有一张图
+ *   <!-- gogoga-image: {"a":"center","cap":"…"} --> ← 注释：紧跟在图片行下面
+ *
+ * 一条注释管它上面紧挨着的几张图：row 写几张就管几张（并排，2～4 张），不写就只管一张。
+ * 没被注释管到的图片行各自是一块（原样显示）。注释坏了、上面没有图片，就当它不存在。
+ */
+
+export type Align = "left" | "center" | "right";
+export type Wrap = "left" | "right";
+
+export interface Meta {
+  /** 对齐 */
+  a?: Align;
+  /** 文字环绕：图片浮到哪一边 */
+  wrap?: Wrap;
+  /** 环绕时只绕后面几段；不写就绕到下一个标题或分隔线 */
+  n?: number;
+  /** 并排：管上面几张图（2～4） */
+  row?: number;
+  /** 并排时各列宽度的比例；不写就按图片原比例等高排满 */
+  cols?: number[];
+  /** 题注 */
+  cap?: string;
+}
+
+export interface Img {
+  /** 在第几行（从 0 数） */
+  line: number;
+  /** 这一行原文 */
+  raw: string;
+  kind: "wiki" | "md";
+  /** 链接目标：wiki 是 [[ ]] 里竖线前面的部分，md 是括号里的地址（去掉尖括号） */
+  target: string;
+  /** 替代文字（wiki 是竖线后面不是尺寸、不是对齐的那一段） */
+  alt: string;
+  width?: number;
+  height?: number;
+  /** 链接里写的对齐（兼容 Image Captions 的 |left / |right / |center） */
+  align?: Align;
+}
+
+export interface Block {
+  /** 第一张图在第几行 */
+  start: number;
+  /** 最后一张图的下一行（不含注释） */
+  end: number;
+  /** 注释在第几行；没有是 null */
+  metaLine: number | null;
+  imgs: Img[];
+  meta: Meta;
+}
+
+export const META_PREFIX = "<!-- gogoga-image:";
+const META_RE = /^<!-- gogoga-image:\s*(\{.*\})\s*-->\s*$/;
+const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|tiff?)$/i;
+const SIZE_RE = /^\s*(\d{1,5})(?:\s*x\s*(\d{1,5}))?\s*$/;
+const ALIGNS: Align[] = ["left", "center", "right"];
+
+/** 链接竖线后面的几段：尺寸、对齐、其余算替代文字 */
+function readParams(parts: string[]): Pick<Img, "alt" | "width" | "height" | "align"> {
+  const out: Pick<Img, "alt" | "width" | "height" | "align"> = { alt: "" };
+  const alt: string[] = [];
+  for (const p of parts) {
+    const s = SIZE_RE.exec(p);
+    if (s && out.width === undefined) {
+      out.width = Number(s[1]);
+      if (s[2]) out.height = Number(s[2]);
+      continue;
+    }
+    const a = p.trim().toLowerCase() as Align;
+    if (ALIGNS.includes(a) && out.align === undefined) {
+      out.align = a;
+      continue;
+    }
+    alt.push(p);
+  }
+  out.alt = alt.join("|");
+  return out;
+}
+
+const WIKI_RE = /^!\[\[([^\]|]+)((?:\|[^\]]*)?)\]\]$/;
+const MD_RE = /^!\[([^\]]*)\]\((<[^>]+>|[^\s)]+)(\s+"[^"]*")?\)$/;
+
+/** 这一行是不是一张独占一行的图片（顶格；前后空白不算） */
+export function parseImgLine(text: string, line = 0): Img | null {
+  if (/^\s/.test(text)) return null;
+  const t = text.trimEnd();
+  const w = WIKI_RE.exec(t);
+  if (w) {
+    const target = w[1].trim();
+    const path = target.split("#")[0];
+    if (!IMG_EXT.test(path)) return null;
+    const parts = w[2] ? w[2].slice(1).split("|") : [];
+    return { line, raw: text, kind: "wiki", target, ...readParams(parts) };
+  }
+  const m = MD_RE.exec(t);
+  if (m) {
+    let url = m[2];
+    if (url.startsWith("<")) url = url.slice(1, -1);
+    const bare = url.split(/[?#]/)[0];
+    // 本地图片要看扩展名；网络图片很多没扩展名（带参数的 CDN 地址），一律算
+    if (!/^https?:\/\//i.test(url) && !IMG_EXT.test(decodeSafe(bare))) return null;
+    const [first, ...rest] = m[1].split("|");
+    const p = readParams(rest);
+    return { line, raw: text, kind: "md", target: url, ...p, alt: [first, p.alt].filter((x) => x).join("|") };
+  }
+  return null;
+}
+
+function decodeSafe(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+function num(v: unknown, lo: number, hi: number): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : undefined;
+}
+
+/** 读注释；不是我们的注释、JSON 坏了返回 null。不认识的字段、不合法的值丢掉 */
+export function parseMeta(text: string): Meta | null {
+  const m = META_RE.exec(text);
+  if (!m) return null;
+  let o: unknown;
+  try {
+    o = JSON.parse(m[1]);
+  } catch {
+    return null;
+  }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+  const r = o as Record<string, unknown>;
+  const out: Meta = {};
+  if (ALIGNS.includes(r.a as Align)) out.a = r.a as Align;
+  if (r.wrap === "left" || r.wrap === "right") out.wrap = r.wrap;
+  const n = num(r.n, 1, 99);
+  if (n !== undefined) out.n = Math.round(n);
+  const row = num(r.row, 2, 4);
+  if (row !== undefined) out.row = Math.round(row);
+  if (Array.isArray(r.cols) && r.cols.length >= 2 && r.cols.every((c) => num(c, 0.01, 1000) !== undefined)) out.cols = r.cols as number[];
+  if (typeof r.cap === "string" && r.cap.trim()) out.cap = r.cap;
+  return out;
+}
+
+/** 写注释：只写非默认的字段，顺序固定；没东西可写返回 null（注释行该删掉） */
+export function writeMeta(meta: Meta): string | null {
+  const o: Record<string, unknown> = {};
+  if (meta.a && meta.a !== "left") o.a = meta.a;
+  if (meta.wrap) o.wrap = meta.wrap;
+  if (meta.wrap && meta.n) o.n = meta.n;
+  if (meta.row && meta.row >= 2) {
+    o.row = meta.row;
+    if (meta.cols && meta.cols.length === meta.row) o.cols = meta.cols.map((c) => Math.round(c * 100) / 100);
+  }
+  if (meta.cap?.trim()) o.cap = meta.cap.trim();
+  if (Object.keys(o).length === 0) return null;
+  // 题注里的 -- 会提前结束 HTML 注释：写成 JSON 转义（读回来还是原文）
+  const json = JSON.stringify(o).replace(/--/g, "-\\u002d").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return `${META_PREFIX} ${json} -->`;
+}
+
+/** 哪些行在代码块、公式块、文件头属性里（这些地方的「图片」不是图片） */
+function skipMask(lines: string[]): boolean[] {
+  const skip = new Array<boolean>(lines.length).fill(false);
+  let i = 0;
+  if (lines[0]?.trim() === "---") {
+    for (let j = 1; j < lines.length; j++) {
+      if (lines[j].trim() === "---" || lines[j].trim() === "...") {
+        for (let k = 0; k <= j; k++) skip[k] = true;
+        i = j + 1;
+        break;
+      }
+    }
+  }
+  let fence: string | null = null;
+  let math = false;
+  for (; i < lines.length; i++) {
+    const t = lines[i];
+    if (fence) {
+      skip[i] = true;
+      if (new RegExp(`^\\s{0,3}${fence[0]}{${fence.length},}\\s*$`).test(t)) fence = null;
+      continue;
+    }
+    if (math) {
+      skip[i] = true;
+      if (t.trim().endsWith("$$")) math = false;
+      continue;
+    }
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(t);
+    if (f) {
+      fence = f[1];
+      skip[i] = true;
+      continue;
+    }
+    if (t.trim().startsWith("$$")) {
+      skip[i] = true;
+      const rest = t.trim().slice(2);
+      if (!rest.trim().endsWith("$$")) math = true;
+      continue;
+    }
+  }
+  return skip;
+}
+
+/** 找出笔记里所有图片块（按行号排好） */
+export function findBlocks(lines: string[]): Block[] {
+  const skip = skipMask(lines);
+  const imgs: (Img | null)[] = lines.map((t, i) => (skip[i] ? null : parseImgLine(t, i)));
+  const owned = new Array<boolean>(lines.length).fill(false);
+  const blocks: Block[] = [];
+  // 先认注释：每条管它上面紧挨着的几张图
+  for (let i = 0; i < lines.length; i++) {
+    if (skip[i] || !lines[i].startsWith(META_PREFIX)) continue;
+    const meta = parseMeta(lines[i]);
+    if (!meta) continue;
+    const want = meta.row ?? 1;
+    let s = i;
+    while (s > 0 && i - s < want && imgs[s - 1] && !owned[s - 1]) s--;
+    if (s === i) continue;
+    const got = i - s;
+    if (got < 2) {
+      delete meta.row;
+      delete meta.cols;
+    } else {
+      meta.row = got;
+      if (meta.cols && meta.cols.length !== got) delete meta.cols;
+    }
+    // 并排的不环绕
+    if (meta.row) {
+      delete meta.wrap;
+      delete meta.n;
+    }
+    for (let k = s; k < i; k++) owned[k] = true;
+    blocks.push({ start: s, end: i, metaLine: i, imgs: imgs.slice(s, i) as Img[], meta });
+  }
+  // 剩下的图片行各自一块
+  for (let i = 0; i < lines.length; i++) {
+    const img = imgs[i];
+    if (!img || owned[i]) continue;
+    blocks.push({ start: i, end: i + 1, metaLine: null, imgs: [img], meta: img.align ? { a: img.align } : {} });
+  }
+  return blocks.sort((a, b) => a.start - b.start);
+}
+
+/** 块占的最后一行（含注释） */
+export function lastLine(b: Block): number {
+  return b.metaLine ?? b.end - 1;
+}
+
+/** 某一行在不在某块里（图片行或注释行） */
+export function blockAtLine(blocks: Block[], line: number): Block | undefined {
+  return blocks.find((b) => line >= b.start && line <= lastLine(b));
+}
+
+/** 按字段写回一张图（链接里的对齐不写：对齐都放注释里） */
+export function renderImg(img: Img): string {
+  const size = img.width !== undefined ? String(img.width) + (img.height !== undefined ? "x" + img.height : "") : "";
+  if (img.kind === "wiki") {
+    const parts = [img.alt, size].filter((x) => x);
+    return `![[${img.target}${parts.map((p) => "|" + p).join("")}]]`;
+  }
+  const m = MD_RE.exec(img.raw.trimEnd());
+  const url = m ? m[2] : /[\s()]/.test(img.target) ? `<${img.target}>` : img.target;
+  const title = m?.[3] ?? "";
+  return `![${[img.alt, size].filter((x) => x).join("|")}](${url}${title})`;
+}
+
+/** 改一张图的宽度（null 去掉宽度；高度跟着去掉，按原比例），返回新的这一行 */
+export function setImgWidth(img: Img, width: number | null): string {
+  return renderImg({ ...img, width: width === null ? undefined : Math.max(16, Math.round(width)), height: undefined });
+}
+
+/** 文本改动：把 [from, to) 这几行换成 lines（行号是改之前的） */
+export interface LineEdit {
+  from: number;
+  to: number;
+  lines: string[];
+}
+
+/** 改块的注释：patch 里 undefined 的字段删掉。返回一处改动（可能是加、改、删注释行）；没变返回 null */
+export function editMeta(b: Block, patch: Partial<Record<keyof Meta, unknown>>): LineEdit | null {
+  const next: Meta = { ...b.meta };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined || v === null) delete (next as Record<string, unknown>)[k];
+    else (next as Record<string, unknown>)[k] = v;
+  }
+  if (next.row) {
+    delete next.wrap;
+    delete next.n;
+  }
+  if (next.wrap) delete next.a;
+  if (!next.wrap) delete next.n;
+  const text = writeMeta(next);
+  // 链接里写的对齐（Image Captions 的 |right）：改过之后统一挪进注释，链接里去掉
+  const relink = b.imgs.filter((i) => i.align).map((i) => ({ line: i.line, text: renderImg(i) }));
+  if (b.metaLine === null) {
+    if (text === null && relink.length === 0) return null;
+    const lines = b.imgs.map((i) => relink.find((r) => r.line === i.line)?.text ?? i.raw);
+    if (text !== null) lines.push(text);
+    return { from: b.start, to: b.end, lines };
+  }
+  const lines = b.imgs.map((i) => relink.find((r) => r.line === i.line)?.text ?? i.raw);
+  if (text !== null) lines.push(text);
+  return { from: b.start, to: b.metaLine + 1, lines };
+}
+
+/** 应用一组改动（行号都是改之前的；不能重叠），返回新行 */
+export function applyEdits(lines: string[], edits: LineEdit[]): string[] {
+  const sorted = [...edits].sort((a, b) => b.from - a.from);
+  const out = [...lines];
+  for (const e of sorted) out.splice(e.from, e.to - e.from, ...e.lines);
+  return out;
+}
+
+/** 环绕从哪一行之后结束：n 段之后，或者下一个标题、分隔线（返回那一段开头的行号；到笔记末尾返回 -1） */
+export function wrapEnd(lines: string[], b: Block): number {
+  let i = lastLine(b) + 1;
+  let paras = 0;
+  let inPara = false;
+  for (; i < lines.length; i++) {
+    const t = lines[i];
+    if (/^\s{0,3}#{1,6}(\s|$)/.test(t) || /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(t)) return i;
+    if (t.trim() === "") {
+      inPara = false;
+      continue;
+    }
+    if (!inPara) {
+      if (b.meta.n && paras >= b.meta.n) return i;
+      paras++;
+      inPara = true;
+    }
+  }
+  return -1;
+}
+
+/**
+ * 把图片链接指到同一文件夹里的另一个文件（标注后另存的新图）：只换路径最后一段，宽度、替代文字、标题不动。
+ * Markdown 链接按原来的写法编码（原来有 %xx 或新名字带空格就编码）。
+ */
+export function retargetImg(img: Img, newName: string): string {
+  if (img.kind === "wiki") {
+    const [path, sub] = img.target.split("#");
+    const i = path.lastIndexOf("/");
+    const target = (i < 0 ? "" : path.slice(0, i + 1)) + newName + (sub !== undefined ? "#" + sub : "");
+    return renderImg({ ...img, target });
+  }
+  const m = MD_RE.exec(img.raw.trimEnd());
+  if (!m) return img.raw;
+  const angle = m[2].startsWith("<");
+  const url = angle ? m[2].slice(1, -1) : m[2];
+  const cut = url.search(/[?#]/);
+  const bare = cut < 0 ? url : url.slice(0, cut);
+  const tail = cut < 0 ? "" : url.slice(cut);
+  const i = bare.lastIndexOf("/");
+  const encode = !angle && (/%[0-9a-f]{2}/i.test(bare) || /[\s()<>]/.test(newName));
+  const seg = encode ? encodeURIComponent(newName).replace(/%2F/gi, "/") : newName;
+  const nu = bare.slice(0, i + 1) + seg + tail;
+  const start = img.raw.indexOf("(" + m[2]) + 1;
+  return img.raw.slice(0, start) + (angle ? `<${nu}>` : nu) + img.raw.slice(start + m[2].length);
+}

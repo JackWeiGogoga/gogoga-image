@@ -1,0 +1,35 @@
+{
+  "name": "gogoga-image",
+  "version": "0.1.0",
+  "description": "飞书 / Notion 式的 Obsidian 图片排版：对齐、环绕、题注、多图并排，文件仍是标准 Markdown 图片。",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
+    "lint": "eslint .",
+    "install-e2e": "node scripts/install.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/language": "6.11.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
+    "@eslint/js": "^9.39.5",
+    "@eslint/json": "0.14.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "0.6.0",
+    "obsidian": "^1.14.4",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.71.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

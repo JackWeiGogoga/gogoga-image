@@ -1,0 +1,204 @@
+/**
+ * 粘贴、拖入图片：按模板命名（可选压缩），存到 Obsidian 设置的附件位置，链接单独占一行（好排版）。
+ * 粘贴网页、Word 内容：等 Obsidian 转成 Markdown 后，把里面的网络图片下载下来换成本地链接。
+ * 别的插件已经接手（defaultPrevented）就不动；混着别的文件时交给 Obsidian。
+ */
+
+import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
+import type { EditorView } from "@codemirror/view";
+import { extOfMime, pickName } from "../core/naming";
+import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
+import { t } from "../i18n";
+import { type CompressFormat, type CompressQuality, maybeCompress } from "./compress";
+import { ensureFolder, folderOf, toBuffer } from "./files";
+import { recordOrigin } from "./origins";
+
+const IMG_NAME = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const MAX_BYTES = 50 * 1024 * 1024;
+
+export interface PasteOpts {
+  app: App;
+  enabled: () => boolean;
+  template: () => string;
+  localize: () => boolean;
+  compress: () => { fmt: CompressFormat; q: CompressQuality };
+}
+
+function extOf(f: File): string | null {
+  const byMime = extOfMime(f.type);
+  if (byMime) return byMime;
+  const m = IMG_NAME.exec(f.name);
+  return m ? m[1].toLowerCase().replace("jpeg", "jpg") : null;
+}
+
+/** 存一张图：压缩（按设置）、按模板命名、放进附件位置 */
+export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile, date: Date): Promise<TFile> {
+  const { app } = o;
+  const c = o.compress();
+  const { bytes, ext } = await maybeCompress(raw, rawExt, c.fmt, c.q);
+  const probe = await app.fileManager.getAvailablePathForAttachment(`image.${ext}`, note.path);
+  const folder = folderOf(probe);
+  await ensureFolder(app, folder);
+  const at = (b: string) => (folder ? `${folder}/${b}.${ext}` : `${b}.${ext}`);
+  const base = pickName(o.template(), { note: note.basename, date, orig: orig || "image", bytes }, (b) => !!app.vault.getAbstractFileByPath(at(b)));
+  return app.vault.createBinary(at(base), toBuffer(bytes));
+}
+
+/** editor-paste、editor-drop 都走这里 */
+export function onPasteOrDrop(o: PasteOpts, evt: ClipboardEvent | DragEvent, dt: DataTransfer | null, editor: Editor, info: MarkdownFileInfo): void {
+  if (handleFiles(o, evt, dt, editor, info)) return;
+  if (evt instanceof ClipboardEvent && !evt.defaultPrevented && dt && info.file && o.localize()) watchPastedText(o, dt, editor, info.file);
+}
+
+/** 返回 true 表示接手了 */
+export function handleFiles(o: PasteOpts, evt: ClipboardEvent | DragEvent, dt: DataTransfer | null, editor: Editor, info: MarkdownFileInfo): boolean {
+  if (!o.enabled() || evt.defaultPrevented || !dt) return false;
+  const note = info.file;
+  if (!note) return false;
+  const files = Array.from(dt.files);
+  if (files.length === 0 || files.some((f) => !extOf(f))) return false;
+  evt.preventDefault();
+  if (evt instanceof DragEvent) {
+    // 拖入：放在松手那一行的上面或下面（看落在行的上半还是下半），不把文字拆开
+    const cm = (editor as unknown as { cm?: EditorView }).cm;
+    const pos = cm?.posAtCoords({ x: evt.clientX, y: evt.clientY });
+    if (cm && pos !== null && pos !== undefined) {
+      const line = cm.state.doc.lineAt(pos);
+      const box = cm.coordsAtPos(line.from);
+      const upper = box ? evt.clientY < (box.top + box.bottom) / 2 && line.text.trim() !== "" : false;
+      editor.setCursor(editor.offsetToPos(upper ? line.from : line.to));
+    }
+  }
+  void saveAll(o, files, editor, note);
+  return true;
+}
+
+async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile): Promise<void> {
+  const { app } = o;
+  const links: string[] = [];
+  const date = new Date();
+  for (const f of files) {
+    try {
+      const file = await saveImage(o, new Uint8Array(await f.arrayBuffer()), extOf(f)!, f.name.replace(/\.[^.]+$/, ""), note, date);
+      links.push("!" + app.fileManager.generateMarkdownLink(file, note.path));
+    } catch (err) {
+      console.error("[gogoga-image] paste failed", err);
+      new Notice(t.pasteFailed + String((err as Error)?.message ?? err));
+    }
+  }
+  if (links.length === 0) return;
+  // 链接单独占一行：光标前后有字就各补一个换行
+  const from = editor.getCursor("from");
+  const to = editor.getCursor("to");
+  const before = editor.getLine(from.line).slice(0, from.ch);
+  const after = editor.getLine(to.line).slice(to.ch);
+  const text = (before.trim() ? "\n" : "") + links.join("\n") + (after.trim() ? "\n" : "");
+  editor.replaceSelection(text);
+}
+
+/* ---------- 网络图片转存 ---------- */
+
+/** 粘贴的是文字：可能带网络图片。记下粘贴前光标和后面的长度，等 Obsidian 插完再找 */
+function watchPastedText(o: PasteOpts, dt: DataTransfer, editor: Editor, note: TFile): void {
+  const html = dt.getData("text/html");
+  const plain = dt.getData("text/plain");
+  if (!/<img\b/i.test(html) && !/!\[[^\]\n]*\]\(\s*<?(https?:|data:image\/)/i.test(plain)) return;
+  const start = editor.posToOffset(editor.getCursor("from"));
+  const tail = editor.getValue().length - editor.posToOffset(editor.getCursor("to"));
+  let tries = 0;
+  const look = (): void => {
+    const end = editor.getValue().length - tail;
+    const found = end > start ? findRemote(editor.getValue(), start, end) : [];
+    if (found.length) void localize(o, note, found.map((r) => r.url));
+    else if (++tries < 10) window.setTimeout(look, 100);
+  };
+  window.setTimeout(look, 50);
+}
+
+/** 当前笔记里的网络图片全部转存（命令） */
+export async function localizeNote(o: PasteOpts, note: TFile): Promise<void> {
+  const text = await o.app.vault.cachedRead(note);
+  const view = o.app.workspace.getActiveViewOfType(MarkdownView);
+  const cur = view?.file === note ? view.editor.getValue() : text;
+  const urls = [...new Set(findRemote(cur).map((r) => r.url))];
+  if (urls.length === 0) {
+    new Notice(t.localizeNone);
+    return;
+  }
+  await localize(o, note, urls);
+}
+
+async function download(url: string): Promise<{ bytes: Uint8Array; ext: string }> {
+  let bytes: Uint8Array | null;
+  if (/^data:/i.test(url)) bytes = decodeDataUrl(url);
+  else {
+    const r = await requestUrl({ url, method: "GET", throw: false });
+    if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`);
+    bytes = new Uint8Array(r.arrayBuffer);
+  }
+  if (!bytes || bytes.byteLength === 0) throw new Error("empty");
+  if (bytes.byteLength > MAX_BYTES) throw new Error("too large");
+  const ext = sniffExt(bytes);
+  if (!ext) throw new Error("not an image");
+  return { bytes, ext };
+}
+
+/** 下载这些地址，存成本地图片，把笔记里指向它们的链接换掉；失败的留原链接、列出来 */
+export async function localize(o: PasteOpts, note: TFile, urls: string[]): Promise<{ ok: number; failed: string[] }> {
+  const { app } = o;
+  const date = new Date();
+  const done = new Map<string, TFile>();
+  const failed: string[] = [];
+  const progress = urls.length > 2 ? new Notice(t.localizing(urls.length), 0) : null;
+  for (const url of urls) {
+    try {
+      const { bytes, ext } = await download(url);
+      const f = await saveImage(o, bytes, ext, nameFromUrl(url), note, date);
+      done.set(url, f);
+      await recordOrigin(f.path, url);
+    } catch (err) {
+      console.warn("[gogoga-image] localize failed", url, err);
+      failed.push(url);
+    }
+  }
+  progress?.hide();
+  if (done.size) await replaceLinks(app, note, done);
+  if (failed.length) {
+    const short = failed.map((u) => (u.startsWith("data:") ? "data:image…" : u.length > 80 ? u.slice(0, 77) + "…" : u));
+    new Notice(`${t.localizeFailed(failed.length)}\n${short.join("\n")}`, 12000);
+  } else if (urls.length > 2) new Notice(t.localizeDone(done.size));
+  return { ok: done.size, failed };
+}
+
+/** 把笔记里指向 done 里地址的图片链接换成本地链接；笔记开着就在编辑器里改（一步撤销），没开就改文件 */
+async function replaceLinks(app: App, note: TFile, done: Map<string, TFile>): Promise<void> {
+  const link = (r: RemoteImg): string | null => {
+    const f = done.get(r.url);
+    if (!f) return null;
+    return "!" + app.fileManager.generateMarkdownLink(f, note.path, undefined, localAlias(r.alt));
+  };
+  let editor: Editor | null = null;
+  app.workspace.iterateAllLeaves((l) => {
+    if (!editor && l.view instanceof MarkdownView && l.view.file === note) editor = l.view.editor;
+  });
+  if (editor) {
+    const ed: Editor = editor;
+    const changes = findRemote(ed.getValue())
+      .map((r) => ({ r, text: link(r) }))
+      .filter((x): x is { r: RemoteImg; text: string } => x.text !== null)
+      .map(({ r, text }) => ({ from: ed.offsetToPos(r.from), to: ed.offsetToPos(r.to), text }));
+    if (changes.length) ed.transaction({ changes });
+    return;
+  }
+  await app.vault.process(note, (text) => {
+    let out = "";
+    let at = 0;
+    for (const r of findRemote(text)) {
+      const s = link(r);
+      if (s === null) continue;
+      out += text.slice(at, r.from) + s;
+      at = r.to;
+    }
+    return out + text.slice(at);
+  });
+}
