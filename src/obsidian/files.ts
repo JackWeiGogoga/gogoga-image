@@ -82,6 +82,23 @@ export function toBuffer(b: Uint8Array): ArrayBuffer {
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 }
 
+const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml", bmp: "image/bmp", avif: "image/avif" };
+
+/** 整张图转成 data:…;base64,… 放进剪贴板（贴到网页、HTML、别的软件里不用附件） */
+export async function copyBase64(app: App, f: TFile): Promise<boolean> {
+  try {
+    const bytes = new Uint8Array(await app.vault.readBinary(f));
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const mime = MIME[f.extension.toLowerCase()] ?? "application/octet-stream";
+    await navigator.clipboard.writeText(`data:${mime};base64,${btoa(bin)}`);
+    return true;
+  } catch (err) {
+    console.error("[gogoga-image] copy base64 failed", err);
+    return false;
+  }
+}
+
 export function isFile(x: unknown): x is TFile {
   return x instanceof TFile;
 }

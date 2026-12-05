@@ -1,0 +1,664 @@
+/**
+ * 图片库：全库的图一页看完。缩略图网格（只画屏幕附近的，大库也不卡）、按名字搜、按文件夹筛，
+ * 按时间 / 大小 / 名字 / 引用数排序和分组；右边看详情、被哪些笔记引用（点了跳过去）；
+ * 单张、多张改名、挪文件夹（链接跟着改）、移到回收站、批量处理、插入到笔记。
+ * 「清理未引用的图片」也在这里：筛「未引用」（规则同以前：原文提到文件名、标注图的原图都算有用）。
+ */
+
+import { debounce, ItemView, type MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import type { ConvertOpts } from "../core/convert";
+import { openImageViewer } from "../core/image-viewer";
+import { renderName, sanitize } from "../core/naming";
+import { t } from "../i18n";
+import { BatchModal } from "./batch";
+import { findUnused, fmtSize, IMAGE_EXT } from "./cleanup";
+import { folderOf } from "./files";
+import { type Entry, ImageGrid } from "./grid";
+import { InsertModal } from "./insert-modal";
+import { moveImage } from "./move";
+import { cachedTile, knownSize } from "./tiles";
+
+export const LIBRARY_VIEW = "gogoga-image-library";
+
+export type Filter = "all" | "unused" | "used";
+export type Sort = "new" | "old" | "big" | "small" | "name" | "refs";
+export type Group = "none" | "folder" | "month" | "type";
+
+export interface LibraryHost {
+  convertOpts(): ConvertOpts;
+  /** 最近用过的笔记编辑器（插入到笔记用） */
+  lastMarkdown(): MarkdownView | null;
+}
+
+export interface Ref {
+  note: TFile;
+  line: number;
+}
+
+export function allImages(app: { vault: { getFiles(): TFile[] } }): TFile[] {
+  return app.vault.getFiles().filter((f) => IMAGE_EXT.has(f.extension.toLowerCase()));
+}
+
+/** 这张图被哪些笔记的哪几行引用（Obsidian 解析出来的链接） */
+export function refsOf(app: ItemView["app"], f: TFile): Ref[] {
+  const out: Ref[] = [];
+  for (const [src, targets] of Object.entries(app.metadataCache.resolvedLinks)) {
+    if (!targets[f.path]) continue;
+    const note = app.vault.getAbstractFileByPath(src);
+    if (!(note instanceof TFile)) continue;
+    const cache = app.metadataCache.getFileCache(note);
+    const lines = new Set<number>();
+    for (const r of [...(cache?.embeds ?? []), ...(cache?.links ?? [])]) {
+      const dest = app.metadataCache.getFirstLinkpathDest(r.link.replace(/[#^].*$/, ""), src);
+      if (dest === f) lines.add(r.position.start.line);
+    }
+    if (lines.size === 0) out.push({ note, line: 0 });
+    for (const line of [...lines].sort((a, b) => a - b)) out.push({ note, line });
+  }
+  return out.sort((a, b) => a.note.path.localeCompare(b.note.path) || a.line - b.line);
+}
+
+export class LibraryView extends ItemView {
+  q = "";
+  folder = "";
+  filter: Filter = "all";
+  sort: Sort = "new";
+  group: Group = "none";
+  selected = new Set<string>();
+  private order: string[] = [];
+  private anchor: string | null = null;
+  private focus: string | null = null;
+  private list: TFile[] = [];
+  private refs = new Map<string, number>();
+  private unused: Set<string> | null = null;
+  private scanning: Promise<void> | null = null;
+  private grid!: ImageGrid;
+  private detail!: HTMLElement;
+  private banner!: HTMLElement;
+  private countEl!: HTMLElement;
+  private folderSel!: HTMLSelectElement;
+  private searchEl!: HTMLInputElement;
+  private readonly reload = debounce(() => this.rebuild(), 250, true);
+
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly host: LibraryHost,
+  ) {
+    super(leaf);
+  }
+
+  getViewType(): string {
+    return LIBRARY_VIEW;
+  }
+
+  getDisplayText(): string {
+    return t.libraryTitle;
+  }
+
+  getIcon(): string {
+    return "images";
+  }
+
+  /** 测试用 */
+  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[] } {
+    return {
+      shown: this.list.map((f) => f.path),
+      selected: [...this.selected],
+      unused: this.unused ? [...this.unused].sort() : null,
+      focus: this.focus,
+      groups: [...this.contentEl.querySelectorAll(".ggi-grid-head > span:first-child")].map((e) => e.textContent ?? ""),
+    };
+  }
+
+  async onOpen(): Promise<void> {
+    const root = this.contentEl;
+    root.empty();
+    root.addClass("ggi-lib");
+    if (Platform.isPhone) root.addClass("is-phone");
+    const bar = root.createDiv({ cls: "ggi-lib-bar" });
+    this.searchEl = bar.createEl("input", { cls: "ggi-lib-search", attr: { type: "search", placeholder: t.librarySearch, spellcheck: "false" } });
+    this.searchEl.addEventListener("input", () => {
+      this.q = this.searchEl.value;
+      this.rebuild();
+    });
+    this.folderSel = bar.createEl("select", { cls: "dropdown ggi-lib-folder" });
+    this.folderSel.addEventListener("change", () => {
+      this.folder = this.folderSel.value;
+      this.rebuild();
+    });
+    const sel = <T extends string>(cls: string, opts: Record<T, string>, get: () => T, set: (v: T) => void): HTMLSelectElement => {
+      const s = bar.createEl("select", { cls: `dropdown ${cls}` });
+      for (const [v, label] of Object.entries(opts) as [T, string][]) s.createEl("option", { value: v, text: label });
+      s.value = get();
+      s.addEventListener("change", () => {
+        set(s.value as T);
+        this.rebuild();
+      });
+      return s;
+    };
+    sel<Filter>("ggi-lib-filter", { all: t.libraryAll, unused: t.libraryUnused, used: t.libraryUsed }, () => this.filter, (v) => this.setFilter(v, false));
+    sel<Sort>(
+      "ggi-lib-sort",
+      { new: t.sortNew, old: t.sortOld, big: t.sortBig, small: t.sortSmall, name: t.sortName, refs: t.sortRefs },
+      () => this.sort,
+      (v) => (this.sort = v),
+    );
+    sel<Group>("ggi-lib-group", { none: t.groupNone, folder: t.groupFolder, month: t.groupMonth, type: t.groupType }, () => this.group, (v) => (this.group = v));
+    this.countEl = bar.createDiv({ cls: "ggi-lib-count" });
+    this.banner = root.createDiv({ cls: "ggi-lib-banner" });
+    this.banner.hide();
+    const body = root.createDiv({ cls: "ggi-lib-body" });
+    this.grid = new ImageGrid(body, {
+      tile: Platform.isPhone ? 104 : 140,
+      selected: (f) => this.selected.has(f.path),
+      sub: (f) => {
+        const d = knownSize(f);
+        return (d ? `${d[0]}×${d[1]} · ` : "") + fmtSize(f.stat.size);
+      },
+      mark: (f) => (this.unused?.has(f.path) ? t.libraryUnusedMark : null),
+      onClick: (f, e) => this.click(f, e),
+      onDblClick: (f) => this.view(f),
+      onContext: (f, e) => {
+        if (!this.selected.has(f.path)) this.click(f, new MouseEvent("click"));
+        this.contextMenu(e);
+      },
+    });
+    this.detail = body.createDiv({ cls: "ggi-lib-detail" });
+
+    this.scope = new Scope(this.app.scope);
+    this.scope.register(["Mod"], "a", (e) => {
+      if ((e.target as Node | null)?.instanceOf?.(HTMLInputElement)) return true;
+      this.selectPaths(this.list.map((f) => f.path));
+      return false;
+    });
+    this.scope.register([], "Escape", () => {
+      if (!this.selected.size) return true;
+      this.selectPaths([]);
+      return false;
+    });
+    for (const key of ["Delete", "Backspace"])
+      this.scope.register([], key, (e) => {
+        if ((e.target as Node | null)?.instanceOf?.(HTMLInputElement) || !this.selected.size) return true;
+        this.trash(this.picked());
+        return false;
+      });
+
+    const changed = (f: unknown): void => {
+      if (f instanceof TFile && IMAGE_EXT.has(f.extension.toLowerCase())) this.reload();
+    };
+    this.registerEvent(this.app.vault.on("create", changed));
+    this.registerEvent(this.app.vault.on("delete", changed));
+    this.registerEvent(
+      this.app.vault.on("rename", (f, old) => {
+        if (this.selected.delete(old)) this.selected.add(f.path);
+        if (this.focus === old) this.focus = f.path;
+        changed(f);
+      }),
+    );
+    this.registerEvent(this.app.vault.on("modify", changed));
+    // 笔记里加、删了引用：引用数、未引用要重算
+    this.registerEvent(
+      this.app.metadataCache.on("resolved", () => {
+        if (this.unused) void this.scan();
+        this.reload();
+      }),
+    );
+    this.rebuild();
+  }
+
+  async onClose(): Promise<void> {
+    this.grid?.destroy();
+  }
+
+  /** 切到「未引用」：要先扫一遍全库（读笔记、白板原文） */
+  setFilter(f: Filter, rebuild = true): void {
+    this.filter = f;
+    const s = this.contentEl.querySelector<HTMLSelectElement>(".ggi-lib-filter");
+    if (s) s.value = f;
+    if (f === "unused" && !this.unused) void this.scan();
+    if (rebuild) this.rebuild();
+  }
+
+  /** 扫完了的 Promise（测试用） */
+  whenScanned(): Promise<void> {
+    return this.scanning ?? Promise.resolve();
+  }
+
+  private scan(): Promise<void> {
+    if (this.scanning) return this.scanning;
+    this.banner.show();
+    this.banner.empty();
+    this.banner.createSpan({ text: t.cleanupScanning });
+    this.scanning = findUnused(this.app)
+      .then((fs) => {
+        this.unused = new Set(fs.map((f) => f.path));
+      })
+      .finally(() => {
+        this.scanning = null;
+        this.rebuild();
+      });
+    return this.scanning;
+  }
+
+  private rebuild(): void {
+    if (!this.grid) return;
+    const all = allImages(this.app);
+    this.refs = new Map();
+    for (const targets of Object.values(this.app.metadataCache.resolvedLinks))
+      for (const p of Object.keys(targets)) this.refs.set(p, (this.refs.get(p) ?? 0) + 1);
+    // 文件夹下拉：有图的文件夹（连上级）
+    const folders = new Set<string>();
+    for (const f of all) for (let p = folderOf(f.path); p; p = folderOf(p)) folders.add(p);
+    const want = [...folders].sort((a, b) => a.localeCompare(b));
+    if (this.folderSel.options.length !== want.length + 1 || want.some((p, i) => this.folderSel.options[i + 1]?.value !== p)) {
+      this.folderSel.empty();
+      this.folderSel.createEl("option", { value: "", text: t.libraryAllFolders });
+      for (const p of want) this.folderSel.createEl("option", { value: p, text: p });
+    }
+    if (this.folder && !folders.has(this.folder)) this.folder = "";
+    this.folderSel.value = this.folder;
+
+    const words = this.q.toLowerCase().split(/\s+/).filter(Boolean);
+    let list = all.filter((f) => {
+      if (this.folder && !f.path.startsWith(this.folder + "/")) return false;
+      if (words.length && !words.every((w) => f.path.toLowerCase().includes(w))) return false;
+      if (this.filter === "unused") return !!this.unused?.has(f.path);
+      if (this.filter === "used") return (this.refs.get(f.path) ?? 0) > 0;
+      return true;
+    });
+    const by: Record<Sort, (a: TFile, b: TFile) => number> = {
+      new: (a, b) => b.stat.mtime - a.stat.mtime,
+      old: (a, b) => a.stat.mtime - b.stat.mtime,
+      big: (a, b) => b.stat.size - a.stat.size,
+      small: (a, b) => a.stat.size - b.stat.size,
+      name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }),
+      refs: (a, b) => (this.refs.get(b.path) ?? 0) - (this.refs.get(a.path) ?? 0),
+    };
+    const cmp = (a: TFile, b: TFile): number => by[this.sort](a, b) || a.path.localeCompare(b.path);
+    const keyOf = (f: TFile): string => {
+      if (this.group === "folder") return folderOf(f.path) || "/";
+      if (this.group === "type") return f.extension.toUpperCase();
+      const d = new Date(f.stat.mtime);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    };
+    const entries: Entry[] = [];
+    if (this.group === "none") {
+      list.sort(cmp);
+      for (const f of list) entries.push({ kind: "img", file: f });
+    } else {
+      const groups = new Map<string, TFile[]>();
+      for (const f of list) {
+        const k = keyOf(f);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k)!.push(f);
+      }
+      const keys = [...groups.keys()].sort((a, b) => (this.group === "month" ? b.localeCompare(a) : a.localeCompare(b)));
+      list = [];
+      for (const k of keys) {
+        const fs = groups.get(k)!.sort(cmp);
+        entries.push({ kind: "head", text: k, count: fs.length });
+        for (const f of fs) entries.push({ kind: "img", file: f });
+        list.push(...fs);
+      }
+    }
+    this.list = list;
+    const live = new Set(all.map((f) => f.path));
+    for (const p of [...this.selected]) if (!live.has(p)) this.selected.delete(p);
+    this.order = this.order.filter((p) => this.selected.has(p));
+    if (this.focus && !live.has(this.focus)) this.focus = null;
+    this.grid.setEntries(entries);
+    const total = list.reduce((s, f) => s + f.stat.size, 0);
+    this.countEl.setText(t.libraryCount(list.length, fmtSize(total)));
+    this.renderBanner(list, total);
+    this.renderDetail();
+  }
+
+  private renderBanner(list: TFile[], total: number): void {
+    const b = this.banner;
+    if (this.scanning) return;
+    b.empty();
+    if (this.filter !== "unused") return void b.hide();
+    b.show();
+    if (!list.length) return void b.createSpan({ text: t.cleanupNone });
+    b.createSpan({ text: t.cleanupFound(list.length, fmtSize(total)) });
+    b.createSpan({ cls: "ggi-lib-banner-hint", text: this.permanent() ? t.cleanupPermanentHint : t.cleanupTrashHint });
+    b.createEl("button", { cls: "mod-warning ggi-lib-trash-all", text: this.permanent() ? t.cleanupDelete(list.length) : t.cleanupTrash(list.length) }).addEventListener("click", () =>
+      this.trash(list.slice(), true),
+    );
+  }
+
+  private picked(): TFile[] {
+    return this.list.filter((f) => this.selected.has(f.path));
+  }
+
+  /** 测试用：直接选中 */
+  selectPaths(paths: string[]): void {
+    this.selected = new Set(paths);
+    this.order = paths.slice();
+    this.focus = paths.length ? paths[paths.length - 1] : null;
+    this.anchor = this.focus;
+    this.grid.refresh();
+    this.renderDetail();
+  }
+
+  private click(f: TFile, e: MouseEvent): void {
+    const multi = e.metaKey || e.ctrlKey;
+    if (e.shiftKey && this.anchor) {
+      const a = this.list.findIndex((x) => x.path === this.anchor);
+      const b = this.list.indexOf(f);
+      if (a >= 0 && b >= 0) {
+        const range = this.list.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.path);
+        if (!multi) this.selected.clear();
+        for (const p of range) this.selected.add(p);
+        this.order = [...this.selected];
+      }
+    } else if (multi) {
+      if (this.selected.delete(f.path)) this.order = this.order.filter((p) => p !== f.path);
+      else {
+        this.selected.add(f.path);
+        this.order.push(f.path);
+      }
+      this.anchor = f.path;
+    } else {
+      this.selected = new Set([f.path]);
+      this.order = [f.path];
+      this.anchor = f.path;
+    }
+    this.focus = this.selected.has(f.path) ? f.path : (this.order[this.order.length - 1] ?? null);
+    this.grid.refresh();
+    this.renderDetail();
+  }
+
+  private srcOf(f: TFile): string {
+    if (/^(heic|heif|tiff?)$/i.test(f.extension)) return cachedTile(f)?.url ?? "";
+    return this.app.vault.getResourcePath(f);
+  }
+
+  private view(f: TFile): void {
+    const items = this.list.map((x) => ({ src: this.srcOf(x), alt: x.name }));
+    const img = createEl("img", { attr: { src: this.srcOf(f), alt: f.name } });
+    openImageViewer(img, "ggi-lightbox", t.closeImage, undefined, { items, index: Math.max(0, this.list.indexOf(f)) });
+  }
+
+  private renderDetail(): void {
+    const d = this.detail;
+    d.empty();
+    const picked = this.picked();
+    if (picked.length === 0) {
+      d.addClass("is-empty");
+      d.createDiv({ cls: "ggi-lib-hint", text: t.libraryPickHint });
+      return;
+    }
+    d.removeClass("is-empty");
+    const actions = (files: TFile[]): void => {
+      const box = d.createDiv({ cls: "ggi-lib-actions" });
+      const btn = (text: string, cls: string, run: () => void): void => {
+        box.createEl("button", { cls, text, attr: { type: "button" } }).addEventListener("click", run);
+      };
+      btn(t.libraryInsert, "mod-cta ggi-lib-insert", () => this.insert(files));
+      btn(files.length > 1 ? t.libraryRenameMany : t.libraryRename, "ggi-lib-rename", () => this.rename(files));
+      btn(t.libraryMove, "ggi-lib-move", () => this.move(files));
+      btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null).open());
+      btn(this.permanent() ? t.libraryDelete : t.libraryTrash, "mod-warning ggi-lib-trash", () => this.trash(files));
+    };
+    if (picked.length > 1) {
+      const size = picked.reduce((s, f) => s + f.stat.size, 0);
+      d.createDiv({ cls: "ggi-lib-multi", text: t.librarySelected(picked.length, fmtSize(size)) });
+      const strip = d.createDiv({ cls: "ggi-lib-strip" });
+      for (const f of picked.slice(0, 12)) {
+        const src = cachedTile(f)?.url;
+        if (src) strip.createEl("img", { attr: { src, alt: "" } });
+      }
+      actions(picked);
+      d.createEl("button", { cls: "ggi-lib-clear", text: t.libraryClear, attr: { type: "button" } }).addEventListener("click", () => this.selectPaths([]));
+      return;
+    }
+    const f = picked[0];
+    const pv = d.createDiv({ cls: "ggi-lib-preview" });
+    const im = pv.createEl("img", { attr: { src: this.srcOf(f), alt: "" } });
+    im.addEventListener("dblclick", () => this.view(f));
+    d.createDiv({ cls: "ggi-lib-name", text: f.name });
+    const meta = d.createDiv({ cls: "ggi-lib-meta" });
+    const dim = knownSize(f);
+    const dimEl = meta.createDiv({ text: dim ? `${dim[0]} × ${dim[1]}` : "" });
+    if (!dim)
+      im.addEventListener("load", () => {
+        if (im.naturalWidth) dimEl.setText(`${im.naturalWidth} × ${im.naturalHeight}`);
+      });
+    meta.createDiv({ text: fmtSize(f.stat.size) });
+    meta.createDiv({ text: new Date(f.stat.mtime).toLocaleString() });
+    meta.createDiv({ cls: "ggi-lib-path", text: folderOf(f.path) || "/" });
+    actions([f]);
+    const refs = refsOf(this.app, f);
+    const head = d.createDiv({ cls: "ggi-lib-refs-head", text: t.libraryRefs(new Set(refs.map((r) => r.note.path)).size) });
+    if (!refs.length) head.setText(this.unused?.has(f.path) || this.unused === null ? t.libraryNoRefs : t.libraryMentioned);
+    const ul = d.createDiv({ cls: "ggi-lib-refs" });
+    for (const r of refs) {
+      const a = ul.createEl("a", { cls: "ggi-lib-ref", attr: { href: "#", "data-path": r.note.path, "data-line": String(r.line) } });
+      a.createSpan({ cls: "ggi-lib-ref-name", text: r.note.basename });
+      a.createSpan({ cls: "ggi-lib-ref-line", text: t.libraryLine(r.line + 1) });
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        void this.jump(r);
+      });
+    }
+  }
+
+  /** 打开笔记并跳到那一行（笔记已经开着就切过去） */
+  async jump(r: Ref): Promise<void> {
+    let leaf: WorkspaceLeaf | null = null;
+    this.app.workspace.iterateAllLeaves((l) => {
+      if (!leaf && l.view.getViewType() === "markdown" && (l.view as MarkdownView).file === r.note) leaf = l;
+    });
+    const target: WorkspaceLeaf = leaf ?? this.app.workspace.getLeaf("tab");
+    await target.openFile(r.note, { active: true, eState: { line: r.line } });
+    const v = target.view as MarkdownView;
+    if (v.getViewType() === "markdown" && v.getMode() === "source") {
+      v.editor.setCursor({ line: r.line, ch: 0 });
+      v.editor.scrollIntoView({ from: { line: r.line, ch: 0 }, to: { line: r.line, ch: 0 } }, true);
+    }
+  }
+
+  private contextMenu(e: MouseEvent): void {
+    const files = this.picked();
+    if (!files.length) return;
+    const m = new Menu();
+    m.addItem((i) => i.setTitle(t.libraryInsert).setIcon("image-plus").onClick(() => this.insert(files)));
+    if (files.length === 1) m.addItem((i) => i.setTitle(t.view).setIcon("maximize-2").onClick(() => this.view(files[0])));
+    m.addItem((i) => i.setTitle(files.length > 1 ? t.libraryRenameMany : t.libraryRename).setIcon("pencil").onClick(() => this.rename(files)));
+    m.addItem((i) => i.setTitle(t.libraryMove).setIcon("folder-input").onClick(() => this.move(files)));
+    m.addItem((i) => i.setTitle(t.batchOpen).setIcon("layers").onClick(() => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null).open()));
+    if (files.length === 1) this.app.workspace.trigger("file-menu", m, files[0], "gogoga-image-library", this.leaf);
+    m.addItem((i) =>
+      i
+        .setTitle(this.permanent() ? t.libraryDelete : t.libraryTrash)
+        .setIcon("trash-2")
+        .setWarning(true)
+        .onClick(() => this.trash(files)),
+    );
+    m.showAtMouseEvent(e);
+  }
+
+  private permanent(): boolean {
+    return (this.app.vault as unknown as { getConfig(k: string): unknown }).getConfig("trashOption") === "none";
+  }
+
+  /** 插入到最近用的笔记光标处 */
+  insert(files: TFile[]): void {
+    const mv = this.host.lastMarkdown();
+    if (!mv?.file) return void new Notice(t.libraryNoNote);
+    // 按点选的先后
+    const sorted = [...files].sort((a, b) => this.order.indexOf(a.path) - this.order.indexOf(b.path));
+    new InsertModal(this.app, mv, sorted, true).open();
+  }
+
+  /** 移到回收站（被引用的先确认） */
+  trash(files: TFile[], fromCleanup = false): void {
+    if (!files.length) return;
+    const used = files.filter((f) => (this.refs.get(f.path) ?? 0) > 0).length;
+    new ConfirmModal(this.app, this.permanent() ? t.libraryDeleteConfirm(files.length) : t.libraryTrashConfirm(files.length), used ? t.libraryTrashUsed(used) : this.permanent() ? t.cleanupPermanentHint : t.cleanupTrashHint, this.permanent() ? t.libraryDelete : t.libraryTrash, async () => {
+      let n = 0;
+      for (const f of files) {
+        try {
+          await this.app.fileManager.trashFile(f);
+          n++;
+        } catch (err) {
+          console.error("[gogoga-image] trash failed", f.path, err);
+        }
+      }
+      if (fromCleanup || this.unused) for (const f of files) this.unused?.delete(f.path);
+      new Notice(this.permanent() ? t.cleanupDeleted(n) : t.cleanupTrashed(n));
+    }).open();
+  }
+
+  rename(files: TFile[]): void {
+    if (files.length === 1) {
+      const f = files[0];
+      new PromptModal(this.app, t.libraryRename, f.basename, null, async (v) => {
+        const base = sanitize(v);
+        if (!base || base === f.basename) return;
+        const to = (folderOf(f.path) ? folderOf(f.path) + "/" : "") + `${base}.${f.extension}`;
+        if (this.app.vault.getAbstractFileByPath(to)) return void new Notice(t.libraryExists);
+        await moveImage(this.app, f, to);
+      }).open();
+      return;
+    }
+    const sorted = [...files].sort((a, b) => this.order.indexOf(a.path) - this.order.indexOf(b.path));
+    new PromptModal(this.app, t.libraryRenameMany, "{原名}", t.libraryRenameDesc, async (tpl) => {
+      if (!tpl.trim()) return;
+      let i = 0;
+      let n = 0;
+      for (const f of sorted) {
+        i++;
+        const base = sanitize(renderName(tpl, { note: "", date: new Date(f.stat.mtime), orig: f.basename }, i));
+        if (!base || base === f.basename) continue;
+        const dir = folderOf(f.path);
+        let to = (dir ? dir + "/" : "") + `${base}.${f.extension}`;
+        for (let k = 2; this.app.vault.getAbstractFileByPath(to); k++) to = (dir ? dir + "/" : "") + `${base}-${k}.${f.extension}`;
+        await moveImage(this.app, f, to);
+        n++;
+      }
+      new Notice(t.libraryRenamed(n));
+    }).open();
+  }
+
+  move(files: TFile[]): void {
+    const folders = this.app.vault
+      .getAllLoadedFiles()
+      .filter((f): f is TFolder => f instanceof TFolder && !f.isRoot())
+      .map((f) => f.path)
+      .sort();
+    const start = files.length === 1 ? folderOf(files[0].path) : "";
+    new PromptModal(this.app, t.libraryMove, start, t.libraryMoveDesc, async (v) => {
+      const dir = v.trim().replace(/^\/+|\/+$/g, "").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
+      let n = 0;
+      for (const f of files) {
+        if (folderOf(f.path) === dir) continue;
+        let to = (dir ? dir + "/" : "") + f.name;
+        for (let k = 2; this.app.vault.getAbstractFileByPath(to); k++) to = (dir ? dir + "/" : "") + `${f.basename}-${k}.${f.extension}`;
+        await moveImage(this.app, f, to);
+        n++;
+      }
+      new Notice(t.libraryMoved(n, dir || "/"));
+    }, folders).open();
+  }
+}
+
+/** 一行输入框的小对话框（改名、挪到哪个文件夹） */
+export class PromptModal extends Modal {
+  constructor(
+    app: ItemView["app"],
+    private readonly title: string,
+    private readonly value: string,
+    private readonly desc: string | null,
+    private readonly done: (v: string) => Promise<void>,
+    private readonly suggest: string[] = [],
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("ggi-prompt");
+    this.titleEl.setText(this.title);
+    const c = this.contentEl;
+    if (this.desc) c.createDiv({ cls: "ggi-prompt-desc", text: this.desc });
+    const input = c.createEl("input", { cls: "ggi-prompt-input", attr: { type: "text", spellcheck: "false" } });
+    input.value = this.value;
+    if (this.suggest.length) {
+      const id = `ggi-dl-${Date.now()}`;
+      const dl = c.createEl("datalist", { attr: { id } });
+      for (const s of this.suggest) dl.createEl("option", { value: s });
+      input.setAttr("list", id);
+    }
+    let busy = false;
+    const ok = async (): Promise<void> => {
+      if (busy) return;
+      busy = true;
+      try {
+        await this.done(input.value);
+        this.close();
+      } catch (err) {
+        console.error("[gogoga-image]", err);
+        new Notice(String(err));
+        busy = false;
+      }
+    };
+    new Setting(c)
+      .addButton((b) => b.setButtonText(t.cancel).onClick(() => this.close()))
+      .addButton((b) =>
+        b
+          .setButtonText(t.ok)
+          .setCta()
+          .onClick(() => void ok()),
+      );
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        void ok();
+      }
+    });
+    window.setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+class ConfirmModal extends Modal {
+  constructor(
+    app: ItemView["app"],
+    private readonly title: string,
+    private readonly desc: string,
+    private readonly okText: string,
+    private readonly run: () => Promise<void>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("ggi-confirm");
+    this.titleEl.setText(this.title);
+    this.contentEl.createDiv({ cls: "ggi-prompt-desc", text: this.desc });
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText(t.cancel).onClick(() => this.close()))
+      .addButton((b) =>
+        b
+          .setButtonText(this.okText)
+          .setWarning()
+          .setClass("ggi-confirm-ok")
+          .onClick(async () => {
+            b.setDisabled(true);
+            await this.run();
+            this.close();
+          }),
+      );
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}

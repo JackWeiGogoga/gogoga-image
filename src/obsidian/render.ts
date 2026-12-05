@@ -9,6 +9,8 @@ import type { Block, Img } from "../core/blocks";
 import { attachThumb } from "./thumbs";
 
 const ratios = new Map<string, number>();
+/** 图片原始宽（像素）：并排时整行不放大到超过原图 */
+const widths = new Map<string, number>();
 
 /** 库里有图片被改过（裁剪、标注）就加一：编辑器里的图片块按它判断要不要重画 */
 let epoch = 0;
@@ -82,11 +84,22 @@ function applyRow(row: HTMLElement, block: Block): void {
   const sum = r.reduce((a, b) => a + b, 0);
   const cols = block.meta.cols && block.meta.cols.length === cells.length ? block.meta.cols : null;
   const cs = cols ? cols.reduce((a, b) => a + b, 0) : 0;
+  // 整行最宽多少：每张图都不放大到超过原图（小截图并排会被拉满整行、糊掉，issue #1）。
+  // 格子宽 = 行宽 × grow / sum，格子高 = 行宽 / sum（等高）；图片 cover 铺满格子，
+  // 第 i 张不放大 ⇔ 格子宽 ≤ 原图宽 且 格子高 ≤ 原图高（= 原图宽 / 宽高比 r）⇔ 行宽 ≤ 原图宽 × sum / max(grow, r)，取最小的
+  let cap = Infinity;
   cells.forEach((c, i) => {
     const grow = cols ? (cols[i] / cs) * sum : r[i];
     c.style.setProperty("--ggi-grow", String(grow));
     c.style.setProperty("--ggi-ar", String(grow));
+    const nw = Number(c.dataset.nw) || 0;
+    // 原图宽还不知道（没加载完、找不到的图）：不限
+    cap = nw > 0 && grow > 0 ? Math.min(cap, (nw * sum) / Math.max(grow, r[i])) : NaN;
   });
+  const fig = row.parentElement;
+  if (!fig) return;
+  if (Number.isFinite(cap) && cap > 0) fig.style.setProperty("--ggi-row-max", `${Math.floor(cap) + (cells.length - 1) * 6}px`);
+  else fig.style.removeProperty("--ggi-row-max");
 }
 
 export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): void {
@@ -98,6 +111,7 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
   for (const a of ["left", "center", "right"]) root.toggleClass(`ggi-a-${a}`, !meta.wrap && (meta.a ?? "left") === a);
   root.toggleClass("ggi-wrap-left", meta.wrap === "left");
   root.toggleClass("ggi-wrap-right", meta.wrap === "right");
+  root.toggleClass("ggi-inv", !!meta.inv);
   const fig = root.createDiv({ cls: "ggi-figure" });
   const imgs = fig.createDiv({ cls: "ggi-imgs" });
   block.imgs.forEach((img, i) => {
@@ -140,14 +154,18 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
       const key = ratioKey(im.src);
       const known = ratios.get(key);
       if (known) cell.dataset.ratio = String(known);
+      const knownW = widths.get(key);
+      if (knownW) cell.dataset.nw = String(knownW);
       const onLoad = (): void => {
         if (!im.naturalWidth || !im.naturalHeight) return;
         const ratio = im.naturalWidth / im.naturalHeight;
         ratios.set(key, ratio);
-        if (cell.dataset.ratio !== String(ratio)) {
-          cell.dataset.ratio = String(ratio);
-          if (row) applyRow(imgs, block);
-        }
+        widths.set(key, im.naturalWidth);
+        cell.dataset.ratio = String(ratio);
+        cell.dataset.nw = String(im.naturalWidth);
+        // 不管值变没变都重排：阅读视图里 Obsidian 的图片是后放进来的，上面先按缓存写好了宽高比，
+        // 这时 renderBlock 末尾那次排版已经过去了，不重排就一直是默认的 1.5（正方形被裁成 3:2，也没有宽度上限）
+        if (row) applyRow(imgs, block);
         root.dispatchEvent(new CustomEvent("ggi-loaded", { bubbles: true }));
       };
       if (im.complete && im.naturalWidth) onLoad();

@@ -145,3 +145,16 @@ test("列表图：改宽度、换链接都保留列表记号", () => {
   assert.equal(retargetImg(w, "b.png"), "  - ![[b.png|300]]");
   assert.equal(retargetImg(m, "b.png"), '3. ![说明|200](assets/b.png "标题")');
 });
+
+test("深色反色 inv：读写、和别的字段并存", () => {
+  assert.deepEqual(parseMeta('<!-- gogoga-image: {"inv":1} -->'), { inv: true });
+  assert.deepEqual(parseMeta('<!-- gogoga-image: {"inv":true,"a":"center"} -->'), { a: "center", inv: true });
+  assert.deepEqual(parseMeta('<!-- gogoga-image: {"inv":0} -->'), {});
+  assert.equal(writeMeta({ inv: true }), '<!-- gogoga-image: {"inv":1} -->');
+  assert.equal(writeMeta({ a: "center", inv: true, cap: "x" }), '<!-- gogoga-image: {"a":"center","cap":"x","inv":1} -->');
+  assert.equal(writeMeta({ inv: false }), null);
+  const lines = ["![[a.png]]", '<!-- gogoga-image: {"inv":1} -->'];
+  const b = findBlocks(lines)[0];
+  assert.equal(b.meta.inv, true);
+  assert.deepEqual(applyEdits(lines, [editMeta(b, { inv: undefined })!]), ["![[a.png]]"]);
+});

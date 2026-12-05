@@ -4,6 +4,24 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+### Added
+- Image library (command "Open image library", the ribbon icon, or the settings page): every image in the vault on one page as a thumbnail grid that stays smooth in large vaults (only the tiles near the screen are drawn; thumbnails are cached in the plugin folder). Search by name or path, filter by folder or used / unused, sort by modified time, size, name or how many notes use it, and group by folder, month or format. The side panel shows size, dimensions and every note that uses the image; click one to jump to that line. Click, ⌘/Ctrl-click, Shift-click and ⌘A select images; rename one or many (with `{name}` `{seq}` `{date}`), move to a folder, move to the trash, batch process or insert into a note. Links in notes and canvases follow renames and moves, written the way they were (file name only, full or relative path, wiki or Markdown).
+- "Clean up unused images" now opens the image library filtered to unused images, with the same rules as before (images used in canvases, mentioned in a note's text, or kept as the original of an annotated image are never listed).
+- Insert from the library (command "Insert image from library", or "Insert into note" in the library): pick images from a thumbnail grid, choose alignment, text wrap and a caption first, and insert them in one go. Several images become a row in the order you picked them (up to 4 per row, the rest on the next row).
+- Save location with variables: `{note}` `{notefolder}` `{date}` `{year}` `{month}` `{day}`, and `./` for a folder next to the note, e.g. `./assets/{note}`. Empty uses Obsidian's attachment location as before.
+- More formats: HEIC (iPhone photos) and TIFF are converted to a format that displays when pasted or dropped; PNG is a new target format; quality is a number from 10 to 100 (the old three levels carry over); JPG and WebP can optionally be recompressed too.
+- Shrink large images when saving: limit the long side, the width or the height (never enlarged). Right-click an image and choose "Resize original" to shrink a single one; the width shown in your note stays and ⌘Z in the note switches back.
+- Batch process existing images in the current note, a folder, the whole vault or the ones selected in the library: convert the format, change quality, shrink. Changed extensions update links in notes and canvases, originals go to the trash, annotated images, GIF and SVG are left alone, and you can stop halfway.
+- ⌘/Ctrl + scroll wheel (or a trackpad pinch) over a single image changes its width; it's written once you stop, as one undo step.
+- Right-click "Copy as Base64" puts the image on the clipboard as a `data:` URL.
+- Right-click "Invert colors in dark theme": screenshots and charts with a white background no longer glare in dark mode (light theme and the file are unchanged).
+- Right-click "Straighten perspective": drag four corners onto a slide, whiteboard or sheet of paper photographed at an angle and save it as an upright rectangle. Undo works as with crop.
+
+### Fixed
+- Small images in a row were stretched to fill the line and turned blurry. A row is now no wider than its images at their natural size; reading view did the same after the first render ([#1](https://github.com/JackWeiGogoga/gogoga-image/issues/1)).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
@@ -43,6 +61,7 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/JackWeiGogoga/gogoga-image/releases/tag/0.1.0

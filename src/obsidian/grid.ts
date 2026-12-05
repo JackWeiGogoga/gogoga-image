@@ -1,0 +1,195 @@
+/**
+ * 缩略图网格（图片库、挑图插入共用）：只给屏幕上下一屏以内的行建元素，几千张图也不卡。
+ * 条目可以夹分组标题；格子大小固定，列数随宽度变。
+ */
+
+import type { TFile } from "obsidian";
+import { cachedTile, cancelTile, tile } from "./tiles";
+
+export type Entry = { kind: "head"; text: string; count: number } | { kind: "img"; file: TFile };
+
+export interface GridOpts {
+  /** 格子边长 */
+  tile: number;
+  selected: (f: TFile) => boolean;
+  /** 多选时显示的序号（挑图插入：按点的先后排） */
+  order?: (f: TFile) => number | null;
+  /** 格子下面第二行小字 */
+  sub?: (f: TFile) => string;
+  /** 角上的小标记（「未引用」） */
+  mark?: (f: TFile) => string | null;
+  onClick: (f: TFile, e: MouseEvent) => void;
+  onDblClick?: (f: TFile) => void;
+  onContext?: (f: TFile, e: MouseEvent) => void;
+}
+
+const GAP = 10;
+const LABEL = 38;
+const HEAD = 34;
+
+interface Row {
+  top: number;
+  h: number;
+  head?: { text: string; count: number };
+  files?: TFile[];
+}
+
+export class ImageGrid {
+  readonly el: HTMLElement;
+  private inner: HTMLElement;
+  private entries: Entry[] = [];
+  private rows: Row[] = [];
+  private cols = 1;
+  private shown = new Map<number, HTMLElement>();
+  private ro: ResizeObserver;
+  private raf = 0;
+
+  constructor(
+    parent: HTMLElement,
+    private opts: GridOpts,
+  ) {
+    this.el = parent.createDiv({ cls: "ggi-grid" });
+    this.inner = this.el.createDiv({ cls: "ggi-grid-inner" });
+    this.el.addEventListener("scroll", () => this.schedule());
+    this.ro = new ResizeObserver(() => this.relayout());
+    this.ro.observe(this.el);
+  }
+
+  destroy(): void {
+    this.ro.disconnect();
+    if (this.raf) window.cancelAnimationFrame(this.raf);
+    this.el.remove();
+  }
+
+  setEntries(entries: Entry[]): void {
+    this.entries = entries;
+    this.relayout(true);
+  }
+
+  /** 选中状态变了：重画看得见的格子 */
+  refresh(): void {
+    for (const [, el] of this.shown) el.remove();
+    this.shown.clear();
+    this.draw();
+  }
+
+  /** 现在列出的图（测试用） */
+  files(): TFile[] {
+    return this.entries.flatMap((e) => (e.kind === "img" ? [e.file] : []));
+  }
+
+  scrollTo(f: TFile): void {
+    const r = this.rows.find((x) => x.files?.includes(f));
+    if (!r) return;
+    if (r.top < this.el.scrollTop) this.el.scrollTop = r.top;
+    else if (r.top + r.h > this.el.scrollTop + this.el.clientHeight) this.el.scrollTop = r.top + r.h - this.el.clientHeight;
+  }
+
+  private schedule(): void {
+    if (this.raf) return;
+    this.raf = window.requestAnimationFrame(() => {
+      this.raf = 0;
+      this.draw();
+    });
+  }
+
+  private relayout(force = false): void {
+    const w = this.el.clientWidth - 2 * GAP;
+    const cols = Math.max(1, Math.floor((w + GAP) / (this.opts.tile + GAP)));
+    if (!force && cols === this.cols && this.rows.length) return this.schedule();
+    this.cols = cols;
+    const rows: Row[] = [];
+    let top = GAP;
+    let cur: TFile[] = [];
+    const flush = (): void => {
+      if (!cur.length) return;
+      rows.push({ top, h: this.opts.tile + LABEL, files: cur });
+      top += this.opts.tile + LABEL + GAP;
+      cur = [];
+    };
+    for (const e of this.entries) {
+      if (e.kind === "head") {
+        flush();
+        rows.push({ top, h: HEAD, head: { text: e.text, count: e.count } });
+        top += HEAD;
+      } else {
+        cur.push(e.file);
+        if (cur.length === cols) flush();
+      }
+    }
+    flush();
+    this.rows = rows;
+    this.inner.style.height = `${top}px`;
+    this.refresh();
+  }
+
+  private draw(): void {
+    const top = this.el.scrollTop - this.el.clientHeight;
+    const bottom = this.el.scrollTop + this.el.clientHeight * 2;
+    // 二分找第一行
+    let lo = 0;
+    let hi = this.rows.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (this.rows[m].top + this.rows[m].h < top) lo = m + 1;
+      else hi = m;
+    }
+    const want = new Set<number>();
+    for (let i = lo; i < this.rows.length && this.rows[i].top <= bottom; i++) want.add(i);
+    for (const [i, el] of this.shown) {
+      if (want.has(i)) continue;
+      el.remove();
+      this.shown.delete(i);
+      for (const f of this.rows[i]?.files ?? []) cancelTile(f);
+    }
+    for (const i of want) if (!this.shown.has(i)) this.shown.set(i, this.makeRow(this.rows[i]));
+  }
+
+  private makeRow(r: Row): HTMLElement {
+    const row = this.inner.createDiv({ cls: r.head ? "ggi-grid-head" : "ggi-grid-row" });
+    row.style.top = `${r.top}px`;
+    row.style.height = `${r.h}px`;
+    if (r.head) {
+      row.createSpan({ text: r.head.text });
+      row.createSpan({ cls: "ggi-grid-head-n", text: String(r.head.count) });
+      return row;
+    }
+    row.style.gridTemplateColumns = `repeat(${this.cols}, ${this.opts.tile}px)`;
+    for (const f of r.files ?? []) this.makeTile(row, f);
+    return row;
+  }
+
+  private makeTile(row: HTMLElement, f: TFile): void {
+    const o = this.opts;
+    const el = row.createDiv({ cls: "ggi-tile", attr: { "data-path": f.path, title: f.path } });
+    el.toggleClass("is-selected", o.selected(f));
+    const box = el.createDiv({ cls: "ggi-tile-img" });
+    box.style.height = `${o.tile}px`;
+    const img = box.createEl("img", { attr: { alt: "", draggable: "false" } });
+    const c = cachedTile(f);
+    if (c) img.src = c.url;
+    else {
+      box.addClass("is-loading");
+      void tile(f).then((tl) => {
+        box.removeClass("is-loading");
+        if (tl && img.isConnected) img.src = tl.url;
+        else if (!tl) box.addClass("is-broken");
+        // 第二行小字可能要用到刚知道的尺寸
+        if (tl && o.sub && sub.isConnected) sub.setText(o.sub(f));
+      });
+    }
+    const n = o.order?.(f);
+    if (n) el.createDiv({ cls: "ggi-tile-n", text: String(n) });
+    const mark = o.mark?.(f);
+    if (mark) el.createDiv({ cls: "ggi-tile-mark", text: mark });
+    el.createDiv({ cls: "ggi-tile-name", text: f.name });
+    const sub = el.createDiv({ cls: "ggi-tile-sub", text: o.sub?.(f) ?? "" });
+    el.addEventListener("click", (e) => o.onClick(f, e));
+    if (o.onDblClick) el.addEventListener("dblclick", () => o.onDblClick!(f));
+    if (o.onContext)
+      el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        o.onContext!(f, e);
+      });
+  }
+}

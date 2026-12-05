@@ -28,6 +28,8 @@ export interface Meta {
   cols?: number[];
   /** 题注 */
   cap?: string;
+  /** 深色主题下反色（黑字白底的截图、图表在深色下不刺眼） */
+  inv?: boolean;
 }
 
 export interface Img {
@@ -161,6 +163,7 @@ export function parseMeta(text: string): Meta | null {
   if (row !== undefined) out.row = Math.round(row);
   if (Array.isArray(r.cols) && r.cols.length >= 2 && r.cols.every((c) => num(c, 0.01, 1000) !== undefined)) out.cols = r.cols as number[];
   if (typeof r.cap === "string" && r.cap.trim()) out.cap = r.cap;
+  if (r.inv === true || r.inv === 1) out.inv = true;
   return out;
 }
 
@@ -175,6 +178,7 @@ export function writeMeta(meta: Meta): string | null {
     if (meta.cols && meta.cols.length === meta.row) o.cols = meta.cols.map((c) => Math.round(c * 100) / 100);
   }
   if (meta.cap?.trim()) o.cap = meta.cap.trim();
+  if (meta.inv) o.inv = 1;
   if (Object.keys(o).length === 0) return null;
   // 题注里的 -- 会提前结束 HTML 注释：写成 JSON 转义（读回来还是原文）
   const json = JSON.stringify(o).replace(/--/g, "-\\u002d").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");

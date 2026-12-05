@@ -6,14 +6,15 @@
 
 import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { extOfMime, pickName } from "../core/naming";
+import { extOfMime, pickName, renderFolder } from "../core/naming";
+import type { ConvertOpts } from "../core/convert";
 import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
 import { t } from "../i18n";
-import { type CompressFormat, type CompressQuality, maybeCompress } from "./compress";
+import { convert } from "./convert";
 import { ensureFolder, folderOf, toBuffer } from "./files";
 import { recordOrigin } from "./origins";
 
-const IMG_NAME = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const IMG_NAME = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif|tiff?)$/i;
 const MAX_BYTES = 50 * 1024 * 1024;
 
 export interface PasteOpts {
@@ -21,23 +22,31 @@ export interface PasteOpts {
   enabled: () => boolean;
   template: () => string;
   localize: () => boolean;
-  compress: () => { fmt: CompressFormat; q: CompressQuality };
+  convert: () => ConvertOpts;
+  /** 保存文件夹模板；空 = 跟着 Obsidian 的附件位置 */
+  folder: () => string;
 }
 
 function extOf(f: File): string | null {
   const byMime = extOfMime(f.type);
   if (byMime) return byMime;
   const m = IMG_NAME.exec(f.name);
-  return m ? m[1].toLowerCase().replace("jpeg", "jpg") : null;
+  return m ? m[1].toLowerCase().replace("jpeg", "jpg").replace("tiff", "tif").replace("heif", "heic") : null;
 }
 
-/** 存一张图：压缩（按设置）、按模板命名、放进附件位置 */
+/** 保存到哪个文件夹：设置里写了模板就按模板，否则跟着 Obsidian 的附件位置 */
+export async function saveFolder(o: PasteOpts, note: TFile, date: Date, ext: string): Promise<string> {
+  const noteFolder = note.parent && note.parent.path !== "/" ? note.parent.path : "";
+  const custom = renderFolder(o.folder(), { note: note.basename, noteFolder, date });
+  if (custom !== null) return custom;
+  return folderOf(await o.app.fileManager.getAvailablePathForAttachment(`image.${ext}`, note.path));
+}
+
+/** 存一张图：转格式、缩小（按设置）、按模板命名、放进保存文件夹 */
 export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile, date: Date): Promise<TFile> {
   const { app } = o;
-  const c = o.compress();
-  const { bytes, ext } = await maybeCompress(raw, rawExt, c.fmt, c.q);
-  const probe = await app.fileManager.getAvailablePathForAttachment(`image.${ext}`, note.path);
-  const folder = folderOf(probe);
+  const { bytes, ext } = await convert(raw, rawExt, o.convert());
+  const folder = await saveFolder(o, note, date, ext);
   await ensureFolder(app, folder);
   const at = (b: string) => (folder ? `${folder}/${b}.${ext}` : `${b}.${ext}`);
   const base = pickName(o.template(), { note: note.basename, date, orig: orig || "image", bytes }, (b) => !!app.vault.getAbstractFileByPath(at(b)));

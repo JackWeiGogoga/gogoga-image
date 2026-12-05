@@ -1,0 +1,116 @@
+/**
+ * 挪动、改名图片（图片库、批量换格式用）：文件挪过去，再把笔记、白板里指向它的链接改掉。
+ * 不用 fileManager.renameFile：「自动更新链接」关着时它每张都弹确认框，批量时没法用；链接按我们自己的规则改（core/relink），
+ * 原来怎么写（只写文件名、完整路径、相对路径、wiki 还是 md）就怎么写。
+ * 链接的位置在挪之前从 metadataCache 取（挪之后旧路径就解析不到了），改的时候核对原文还在那个位置。
+ */
+
+import { type App, MarkdownView, normalizePath, TFile } from "obsidian";
+import { decodeMdPath, newTarget, parseRef, relinkCanvas, replaceTarget } from "../core/relink";
+import { ensureFolder, folderOf } from "./files";
+
+interface Ref {
+  start: number;
+  end: number;
+  original: string;
+}
+
+/** 哪些笔记的哪几处链接指向这张图（挪之前调） */
+function collectRefs(app: App, file: TFile): Map<string, Ref[]> {
+  const out = new Map<string, Ref[]>();
+  for (const [src, targets] of Object.entries(app.metadataCache.resolvedLinks)) {
+    if (!targets[file.path]) continue;
+    const cache = app.metadataCache.getCache(src);
+    if (!cache) continue;
+    const refs: Ref[] = [];
+    for (const r of [...(cache.embeds ?? []), ...(cache.links ?? [])]) {
+      const linkpath = r.link.replace(/[#^].*$/, "");
+      const dest = app.metadataCache.getFirstLinkpathDest(decodeMdPath(linkpath), src);
+      if (dest !== file) continue;
+      refs.push({ start: r.position.start.offset, end: r.position.end.offset, original: r.original });
+    }
+    if (refs.length) out.set(src, refs);
+  }
+  return out;
+}
+
+/** 新目标能不能解析到这张图；不能就写完整路径 */
+function resolvable(app: App, target: string, src: string, file: TFile): boolean {
+  return app.metadataCache.getFirstLinkpathDest(target.replace(/[#^].*$/, ""), src) === file;
+}
+
+function rewrite(app: App, text: string, refs: Ref[], src: string, oldPath: string, file: TFile): string {
+  const folder = folderOf(src);
+  let out = text;
+  for (const r of [...refs].sort((a, b) => b.start - a.start)) {
+    // 原文不在记下的位置了（这期间改过）：在附近找同样的原文
+    let at = out.slice(r.start, r.end) === r.original ? r.start : out.indexOf(r.original, Math.max(0, r.start - 200));
+    if (at < 0) at = out.indexOf(r.original);
+    if (at < 0) continue;
+    const ref = parseRef(r.original);
+    if (!ref) continue;
+    let target = newTarget(ref, oldPath, file.path, folder);
+    const check = ref.kind === "md" ? decodeMdPath(target) : target;
+    if (!resolvable(app, check, src, file)) target = file.path;
+    out = out.slice(0, at) + replaceTarget(r.original, ref, target) + out.slice(at + r.original.length);
+  }
+  return out;
+}
+
+/** 文件挪到 newPath（文件夹没有就建），笔记、白板里的链接跟着改；返回改了几篇 */
+export async function moveImage(app: App, file: TFile, newPath: string): Promise<number> {
+  const target = normalizePath(newPath);
+  if (target === file.path) return 0;
+  const oldPath = file.path;
+  const refs = collectRefs(app, file);
+  const canvases: TFile[] = [];
+  for (const f of app.vault.getFiles()) {
+    if (f.extension !== "canvas") continue;
+    if ((await app.vault.cachedRead(f)).includes(JSON.stringify(oldPath).slice(1, -1))) canvases.push(f);
+  }
+  await ensureFolder(app, folderOf(target));
+  await app.vault.rename(file, target);
+  let n = 0;
+  for (const [src, list] of refs) {
+    const note = app.vault.getAbstractFileByPath(src);
+    if (!(note instanceof TFile)) continue;
+    // 开着的笔记在编辑器里改（光标、撤销都在），没开的改文件
+    let done = false;
+    app.workspace.iterateAllLeaves((l) => {
+      if (done || !(l.view instanceof MarkdownView) || l.view.file !== note) return;
+      const ed = l.view.editor;
+      const before = ed.getValue();
+      const after = rewrite(app, before, list, src, oldPath, file);
+      if (after !== before) {
+        const changes = diffRange(before, after);
+        ed.transaction({ changes: [{ from: ed.offsetToPos(changes.from), to: ed.offsetToPos(changes.to), text: changes.text }] });
+      }
+      done = true;
+    });
+    if (!done) await app.vault.process(note, (text) => rewrite(app, text, list, src, oldPath, file));
+    n++;
+  }
+  for (const c of canvases) {
+    let changed = false;
+    await app.vault.process(c, (json) => {
+      const next = relinkCanvas(json, oldPath, file.path);
+      changed = next !== null;
+      return next ?? json;
+    });
+    if (changed) n++;
+  }
+  return n;
+}
+
+/** 两段文字不一样的那一截：编辑器里只换这一段（光标不跳） */
+function diffRange(a: string, b: string): { from: number; to: number; text: string } {
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let ea = a.length;
+  let eb = b.length;
+  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) {
+    ea--;
+    eb--;
+  }
+  return { from: s, to: ea, text: b.slice(s, eb) };
+}

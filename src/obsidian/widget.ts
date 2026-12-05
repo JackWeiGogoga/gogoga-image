@@ -19,6 +19,9 @@ import { hasBackup, restoreBackup } from "./backups";
 import { originOf } from "./origins";
 import { remoteLink } from "../core/remote";
 import { recordEdit } from "./edit-history";
+import { ResizeModal } from "./resize-modal";
+import { PerspectiveModal } from "./perspective-modal";
+import { copyBase64 } from "./files";
 
 type WriteFn = (view: EditorView, before: string[], after: string[], selection?: { anchor: number }, select?: Selected | null) => void;
 
@@ -48,7 +51,7 @@ export class WidgetHost {
   private blocksOf: (view: EditorView) => BlockPos[];
 
   /** 测试用：最近打开的编辑、标注弹窗 */
-  lastModal: EditModal | AnnotateModal | null = null;
+  lastModal: EditModal | AnnotateModal | ResizeModal | PerspectiveModal | null = null;
   /** 标注的颜色、粗细（记在设置里） */
   annotPrefs: () => AnnotPrefs = () => ({ color: "#e5373b", size: 1 });
   saveAnnotPrefs: (p: AnnotPrefs) => void = () => undefined;
@@ -77,6 +80,22 @@ export class WidgetHost {
     const f = imgFile(this.app, p.block.imgs[idx], this.path(view));
     if (!canEdit(f)) return void new Notice(t.notEditable);
     this.lastModal = new EditModal(this.app, f, () => recordEdit(view, f.path));
+    this.lastModal.open();
+  }
+
+  /** 改原图尺寸（文件变小，笔记里显示宽度不动） */
+  resizeOriginal(view: EditorView, p: BlockPos, idx: number): void {
+    const f = imgFile(this.app, p.block.imgs[idx], this.path(view));
+    if (!canEdit(f)) return void new Notice(t.notEditable);
+    this.lastModal = new ResizeModal(this.app, f, () => recordEdit(view, f.path));
+    this.lastModal.open();
+  }
+
+  /** 透视校正（拍斜的幻灯片、白板拉正） */
+  perspective(view: EditorView, p: BlockPos, idx: number): void {
+    const f = imgFile(this.app, p.block.imgs[idx], this.path(view));
+    if (!canEdit(f)) return void new Notice(t.notEditable);
+    this.lastModal = new PerspectiveModal(this.app, f, () => recordEdit(view, f.path));
     this.lastModal.open();
   }
 
@@ -206,10 +225,51 @@ export class WidgetHost {
       this.b.select(view, p, idx);
       this.menu(view, p, idx).showAtMouseEvent(e);
     });
+    // ⌘ / Ctrl + 滚轮（触控板双指捏合也是这个）：单张图改宽度；停下来才写回，一次只记一步撤销
+    root.addEventListener("wheel", (e) => this.onWheel(view, root, e), { passive: false });
     // 读到图片尺寸后部件高度变了：记下来，下次重建时当估计高度
     new ResizeObserver(() => {
       if (root.isConnected) this.heights.set(widget, root.offsetHeight);
     }).observe(root);
+  }
+
+  private wheelW = new WeakMap<HTMLElement, { w: number; w0: number; timer: number }>();
+
+  private onWheel(view: EditorView, root: HTMLElement, e: WheelEvent): void {
+    if (!(e.metaKey || e.ctrlKey) || e.deltaY === 0) return;
+    const p = this.posOf(view, root);
+    if (!p || p.block.imgs.length !== 1) return;
+    const cell = root.querySelector<HTMLElement>(".ggi-cell");
+    const img = cell?.querySelector("img");
+    if (!cell || !img) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const line = p.block.list ? root.closest<HTMLElement>(".cm-line") : null;
+    const max = line ? line.getBoundingClientRect().right - parseFloat(getComputedStyle(line).paddingRight || "0") - img.getBoundingClientRect().left : root.getBoundingClientRect().width;
+    let st = this.wheelW.get(root);
+    if (!st) {
+      const w0 = img.getBoundingClientRect().width;
+      st = { w: w0, w0, timer: 0 };
+      this.wheelW.set(root, st);
+    }
+    // 鼠标滚轮一格 deltaY 约 100（放大缩小一成多），触控板捏合是一串小数
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    st.w = Math.max(32, Math.min(max, st.w * Math.exp(-dy * 0.0015)));
+    cell.style.setProperty("--ggi-w", `${Math.round(st.w)}px`);
+    cell.style.removeProperty("--ggi-h");
+    window.clearTimeout(st.timer);
+    const s = st;
+    s.timer = window.setTimeout(() => {
+      this.wheelW.delete(root);
+      if (Math.abs(s.w - s.w0) < 2 || !view.dom.isConnected) return;
+      const now = this.posOf(view, root);
+      if (!now || now.block.imgs.length !== 1) return;
+      const before = docLines(view);
+      const img0 = now.block.imgs[0];
+      const after = [...before];
+      after[img0.line] = setImgWidth(img0, s.w);
+      this.b.write(view, before, after, undefined, { from: now.from, idx: 0 });
+    }, 400);
   }
 
   private cellIndex(el: HTMLElement): number {
@@ -500,6 +560,14 @@ export class WidgetHost {
     // 我们的
     if (el) m.addItem((i) => i.setSection("ggi-view").setTitle(t.view).setIcon("maximize-2").onClick(() => openImageViewer(el, "ggi-lightbox", t.closeImage, undefined, this.gallery(view, p, idx))));
     m.addItem((i) => i.setSection("ggi-view").setTitle(t.showSource).setIcon("code").onClick(() => this.showSource(view, p)));
+    if (file)
+      m.addItem((i) =>
+        i
+          .setSection("ggi-view")
+          .setTitle(t.copyBase64)
+          .setIcon("binary")
+          .onClick(() => void copyBase64(this.app, file).then((ok) => new Notice(ok ? t.copied : t.copyFailed))),
+      );
     m.addItem((i) =>
       i
         .setSection("ggi-view")
@@ -512,6 +580,8 @@ export class WidgetHost {
     if (canEdit(file)) {
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.editImage).setIcon("crop").onClick(() => this.edit(view, p, idx)));
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.annotate).setIcon("pencil-line").onClick(() => this.annotate(view, p, idx)));
+      m.addItem((i) => i.setSection("ggi-edit").setTitle(t.resizeTitle).setIcon("scaling").onClick(() => this.resizeOriginal(view, p, idx)));
+      m.addItem((i) => i.setSection("ggi-edit").setTitle(t.perspective).setIcon("scan").onClick(() => this.perspective(view, p, idx)));
       if (hasBackup(file))
         m.addItem((i) =>
           i
@@ -527,6 +597,15 @@ export class WidgetHost {
             ),
         );
     }
+    if (!p.block.list)
+      m.addItem((i) =>
+        i
+          .setSection("ggi-layout")
+          .setTitle(t.invertDark)
+          .setIcon("contrast")
+          .setChecked(!!p.block.meta.inv)
+          .onClick(() => this.setMeta(view, p, { inv: p.block.meta.inv ? undefined : true })),
+      );
     if (p.block.meta.wrap) m.addItem((i) => i.setSection("ggi-layout").setTitle(t.unwrap).setIcon("pilcrow").onClick(() => this.setMeta(view, p, { wrap: undefined, n: undefined })));
     if (p.block.imgs.length > 1) {
       m.addItem((i) =>

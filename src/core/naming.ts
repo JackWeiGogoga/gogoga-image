@@ -79,6 +79,64 @@ export function pickName(tpl: string, v: NameVars, exists: (base: string) => boo
   return `${base}-${Date.now()}`;
 }
 
+export interface FolderVars {
+  /** 笔记名（不带扩展名） */
+  note: string;
+  /** 笔记所在文件夹（库根目录是空字符串） */
+  noteFolder: string;
+  date: Date;
+}
+
+/**
+ * 保存文件夹模板 → 库里的路径（不带首尾斜杠）。空模板返回 null（跟着 Obsidian 的附件设置）。
+ * 变量：{笔记名} {笔记文件夹} {日期} {年} {月} {日}（英文 {note} {notefolder} {date} {year} {month} {day}）。
+ * 以 ./ 开头的是相对笔记所在文件夹；.. 不认（不往上走出库）
+ */
+export function renderFolder(tpl: string, v: FolderVars): string | null {
+  const raw = tpl.trim();
+  if (!raw) return null;
+  const d = v.date;
+  const rel = raw.startsWith("./") || raw === ".";
+  const body = raw.replace(/^\.\/?/, "");
+  const parts: string[] = [];
+  for (const seg of body.split("/")) {
+    if (!seg.trim() || seg.trim() === "." || seg.trim() === "..") continue;
+    // {笔记文件夹} 自己就是多段路径：整段换进来，不清洗斜杠
+    if (/^\{(笔记文件夹|notefolder)\}$/i.test(seg.trim())) {
+      parts.push(...v.noteFolder.split("/").filter((x) => x && x !== "." && x !== ".."));
+      continue;
+    }
+    const out = seg.replace(/\{([^{}]+)\}/g, (all, key: string) => {
+      switch (key.toLowerCase()) {
+        case "笔记名":
+        case "note":
+          return v.note;
+        case "笔记文件夹":
+        case "notefolder":
+          return v.noteFolder.replace(/\//g, "-");
+        case "日期":
+        case "date":
+          return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+        case "年":
+        case "year":
+          return String(d.getFullYear());
+        case "月":
+        case "month":
+          return pad(d.getMonth() + 1);
+        case "日":
+        case "day":
+          return pad(d.getDate());
+        default:
+          return all;
+      }
+    });
+    const clean = sanitize(out);
+    if (clean) parts.push(clean);
+  }
+  if (rel) parts.unshift(...v.noteFolder.split("/").filter((x) => x && x !== "." && x !== ".."));
+  return parts.join("/");
+}
+
 /** 图片 MIME → 扩展名 */
 export function extOfMime(mime: string): string | null {
   const m: Record<string, string> = {
@@ -90,6 +148,9 @@ export function extOfMime(mime: string): string | null {
     "image/svg+xml": "svg",
     "image/bmp": "bmp",
     "image/avif": "avif",
+    "image/heic": "heic",
+    "image/heif": "heic",
+    "image/tiff": "tif",
   };
   return m[mime.toLowerCase()] ?? null;
 }

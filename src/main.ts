@@ -6,8 +6,11 @@ import { readingProcessor } from "./obsidian/reading";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
 import { localizeNote, onPasteOrDrop, type PasteOpts } from "./obsidian/paste";
-import type { CompressFormat, CompressQuality } from "./obsidian/compress";
-import { CleanupModal } from "./obsidian/cleanup";
+import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Target } from "./core/convert";
+import { BatchModal } from "./obsidian/batch";
+import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
+import { InsertModal } from "./obsidian/insert-modal";
+import { initTiles, pruneTiles, stopTiles, tileCount } from "./obsidian/tiles";
 import { initThumbs, pruneThumbs, stopThumbs, thumbCount } from "./obsidian/thumbs";
 import { initOrigins, pruneOrigins, renameOrigin, stopOrigins } from "./obsidian/origins";
 import { backupUsage, initBackups, pruneBackups, renameBackup, stopBackups } from "./obsidian/backups";
@@ -29,8 +32,16 @@ interface Settings {
   annotSize: number;
   annotRecent: string[];
   localize: boolean;
-  compress: CompressFormat;
-  quality: CompressQuality;
+  /** 转成什么格式（旧版叫「粘贴时压缩」，键名沿用） */
+  compress: Target;
+  /** 1～100（旧版是 high / medium / low，读入时换算） */
+  quality: number;
+  /** JPG、WebP 也转 */
+  lossy: boolean;
+  limitMode: LimitMode;
+  limitPx: number;
+  /** 保存文件夹模板；空 = 跟着 Obsidian 的附件位置 */
+  folder: string;
   thumbs: boolean;
   lastSeenVersion: string;
 }
@@ -48,7 +59,11 @@ const DEFAULTS: Settings = {
   annotRecent: [],
   localize: true,
   compress: "webp",
-  quality: "high",
+  quality: 92,
+  lossy: false,
+  limitMode: "off",
+  limitPx: 1920,
+  folder: "",
   thumbs: true,
   lastSeenVersion: "",
 };
@@ -61,11 +76,14 @@ export default class GogogaImage extends Plugin {
   host: WidgetHost | null = null;
   conflictNotice: Notice | null = null;
   pasteOpts: PasteOpts | null = null;
-  /** 测试用 */
-  lastCleanup: CleanupModal | null = null;
+  /** 最近用过的笔记（图片库「插入到笔记」插到这里） */
+  lastMd: MarkdownView | null = null;
 
   async onload(): Promise<void> {
     this.settings = { ...DEFAULTS, ...((await this.loadData()) as Partial<Settings> | null) };
+    // 旧版设置：压缩只有 off / jpeg / webp、质量是三档
+    this.settings.compress = legacyTarget(this.settings.compress);
+    this.settings.quality = legacyQuality(this.settings.quality);
     setCaptionAlt(this.settings.captionAlt);
     const blocksField = makeBlocksField(() => this.settings.live);
     const host = new WidgetHost(this.app, (view) => view.state.field(blocksField, false) ?? []);
@@ -92,7 +110,8 @@ export default class GogogaImage extends Plugin {
       enabled: () => this.settings.paste,
       template: () => this.settings.template,
       localize: () => this.settings.localize,
-      compress: () => ({ fmt: this.settings.compress, q: this.settings.quality }),
+      convert: () => this.convertOpts(),
+      folder: () => this.settings.folder,
     };
     this.pasteOpts = po;
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));
@@ -107,13 +126,32 @@ export default class GogogaImage extends Plugin {
         return true;
       },
     });
-    this.addCommand({ id: "cleanup-unused", name: t.cmdCleanup, callback: () => this.openCleanup() });
+    this.addCommand({ id: "cleanup-unused", name: t.cmdCleanup, callback: () => void this.openLibrary("unused") });
+    this.addCommand({ id: "open-library", name: t.cmdLibrary, callback: () => void this.openLibrary() });
+    this.addCommand({ id: "batch-process", name: t.cmdBatch, callback: () => this.openBatch() });
+    this.addCommand({
+      id: "insert-from-library",
+      name: t.cmdInsert,
+      editorCheckCallback: (checking, _editor, ctx) => {
+        if (!(ctx instanceof MarkdownView) || !ctx.file) return false;
+        if (!checking) new InsertModal(this.app, ctx).open();
+        return true;
+      },
+    });
+    this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, { convertOpts: () => this.convertOpts(), lastMarkdown: () => this.markdownForInsert() }));
+    this.addRibbonIcon("images", t.libraryTitle, () => void this.openLibrary());
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf?.view instanceof MarkdownView) this.lastMd = leaf.view;
+      }),
+    );
 
     // 大图缩略图、编辑前的版本（都在插件目录的 cache 里）
     const pluginDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     await initThumbs(this.app, pluginDir, () => this.settings.thumbs && this.settings.live);
     await initBackups(this.app, pluginDir);
     await initOrigins(this.app, pluginDir);
+    await initTiles(this.app, pluginDir);
     this.registerEvent(this.app.vault.on("rename", (f, old) => {
       if (!(f instanceof TFile)) return;
       void renameBackup(old, f);
@@ -137,6 +175,7 @@ export default class GogogaImage extends Plugin {
       // 图改过、删了的缩略图清掉
       window.setTimeout(() => {
         void pruneThumbs();
+        void pruneTiles();
         void pruneBackups();
       }, 5000);
       // 原网址要等链接都解析完再清（不然还链着的会被当成没人用）
@@ -156,12 +195,47 @@ export default class GogogaImage extends Plugin {
     stopThumbs();
     stopBackups();
     stopOrigins();
+    stopTiles();
   }
 
+  /** 保存图片时的转换设置（粘贴、拖入用；批量处理有自己的一份，默认值从这里来） */
+  convertOpts(): ConvertOpts {
+    const s = this.settings;
+    return { target: s.compress, quality: s.quality, lossy: s.lossy, limit: { mode: s.limitMode, px: s.limitPx } };
+  }
+
+  /** 「清理未引用的图片」并进了图片库：打开图片库、筛未引用 */
   openCleanup(): void {
-    const m = new CleanupModal(this.app);
-    this.lastCleanup = m;
+    void this.openLibrary("unused");
+  }
+
+  /** 打开图片库（已经开着就切过去）；返回视图（测试用） */
+  async openLibrary(filter?: Filter): Promise<LibraryView | null> {
+    const ws = this.app.workspace;
+    let leaf = ws.getLeavesOfType(LIBRARY_VIEW)[0];
+    if (!leaf) {
+      leaf = ws.getLeaf("tab");
+      await leaf.setViewState({ type: LIBRARY_VIEW, active: true });
+    }
+    await ws.revealLeaf(leaf);
+    const v = leaf.view instanceof LibraryView ? leaf.view : null;
+    if (v && filter) v.setFilter(filter);
+    return v;
+  }
+
+  /** 批量处理：有开着的笔记默认处理这篇的图 */
+  openBatch(): BatchModal {
+    const m = new BatchModal(this.app, this.convertOpts(), null, this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? this.markdownForInsert()?.file ?? null);
     m.open();
+    return m;
+  }
+
+  /** 插入用的笔记：最近用过、还开着的 */
+  markdownForInsert(): MarkdownView | null {
+    const v = this.lastMd;
+    if (v?.file && v.leaf.view === v && v.containerEl.isConnected) return v;
+    const any = this.app.workspace.getLeavesOfType("markdown")[0]?.view;
+    return any instanceof MarkdownView && any.file ? any : null;
   }
 
   /** 有会冲突的图片插件就提示一次（不再提示的除外） */
@@ -219,6 +293,18 @@ class ImageSettingTab extends PluginSettingTab {
     new Setting(el).setName(t.headPaste).setHeading();
     toggle(t.settingsPaste, t.settingsPasteDesc, "paste");
     new Setting(el)
+      .setName(t.settingsFolder)
+      .setDesc(t.settingsFolderDesc)
+      .addText((tx) =>
+        tx
+          .setPlaceholder(t.settingsFolderPlaceholder)
+          .setValue(s.folder)
+          .onChange(async (v) => {
+            s.folder = v.trim();
+            await this.plugin.saveData(s);
+          }),
+      );
+    new Setting(el)
       .setName(t.settingsTemplate)
       .setDesc(t.settingsTemplateDesc)
       .addText((tx) =>
@@ -231,42 +317,90 @@ class ImageSettingTab extends PluginSettingTab {
           }),
       );
     toggle(t.settingsLocalize, t.settingsLocalizeDesc, "localize");
-    const quality = (): Setting =>
-      new Setting(el)
-        .setName(t.settingsQuality)
-        .setClass("ggi-set-quality")
-        .addDropdown((d) =>
-          d
-            .addOptions({ high: t.qualityHigh, medium: t.qualityMedium, low: t.qualityLow })
-            .setValue(s.quality)
-            .onChange(async (v) => {
-              s.quality = v as CompressQuality;
-              await this.plugin.saveData(s);
-            }),
-        );
-    let q: Setting | null = null;
-    new Setting(el)
+    const save = (): Promise<void> => this.plugin.saveData(s);
+    const lossyRow = new Setting(el);
+    const qualityRow = new Setting(el);
+    const syncRows = (): void => {
+      lossyRow.settingEl.toggle(s.compress !== "off");
+      qualityRow.settingEl.toggle(s.compress === "jpeg" || s.compress === "webp");
+    };
+    const fmt = new Setting(el)
       .setName(t.settingsCompress)
       .setDesc(t.settingsCompressDesc)
       .addDropdown((d) =>
         d
-          .addOptions({ off: t.compressOff, jpeg: t.compressJpeg, webp: t.compressWebp })
+          .addOptions({ off: t.compressOff, jpeg: t.compressJpeg, webp: t.compressWebp, png: t.compressPng })
           .setValue(s.compress)
           .onChange(async (v) => {
-            s.compress = v as CompressFormat;
-            await this.plugin.saveData(s);
-            q?.settingEl.toggle(s.compress !== "off");
+            s.compress = v as Target;
+            await save();
+            syncRows();
           }),
       );
-    q = quality();
-    q.settingEl.toggle(s.compress !== "off");
+    // 下拉框后面跟着两行：先建好再挪到格式这一行后面
+    fmt.settingEl.after(qualityRow.settingEl);
+    qualityRow.settingEl.after(lossyRow.settingEl);
+    qualityRow
+      .setName(t.settingsQuality)
+      .setDesc(t.settingsQualityDesc)
+      .setClass("ggi-set-quality")
+      .addSlider((sl) =>
+        sl
+          .setLimits(10, 100, 1)
+          .setValue(s.quality)
+          .setDynamicTooltip()
+          .onChange(async (v) => {
+            s.quality = v;
+            await save();
+          }),
+      );
+    lossyRow
+      .setName(t.settingsLossy)
+      .setDesc(t.settingsLossyDesc)
+      .addToggle((tg) =>
+        tg.setValue(s.lossy).onChange(async (v) => {
+          s.lossy = v;
+          await save();
+        }),
+      );
+    syncRows();
+    let px: Setting | null = null;
+    new Setting(el)
+      .setName(t.settingsLimit)
+      .setDesc(t.settingsLimitDesc)
+      .setClass("ggi-set-limit")
+      .addDropdown((d) =>
+        d
+          .addOptions({ off: t.limitOff, long: t.limitLong, width: t.limitWidth, height: t.limitHeight })
+          .setValue(s.limitMode)
+          .onChange(async (v) => {
+            s.limitMode = v as LimitMode;
+            await save();
+            px?.settingEl.toggle(s.limitMode !== "off");
+          }),
+      );
+    px = new Setting(el)
+      .setName(t.settingsLimitPx)
+      .setClass("ggi-set-limit-px")
+      .addText((tx) => {
+        tx.inputEl.type = "number";
+        tx.inputEl.min = "16";
+        tx.setValue(String(s.limitPx)).onChange(async (v) => {
+          const n = Math.round(Number(v));
+          if (!(n >= 16)) return;
+          s.limitPx = n;
+          await save();
+        });
+      });
+    px.settingEl.toggle(s.limitMode !== "off");
+    new Setting(el).addButton((b) => b.setButtonText(t.batchOpen).onClick(() => this.plugin.openBatch()));
 
     new Setting(el).setName(t.headTidy).setHeading();
     toggle(t.settingsThumbs, t.settingsThumbsDesc, "thumbs").addButton((b) =>
-      b.setButtonText(t.thumbsClear(thumbCount())).onClick(async () => {
-        const n = await pruneThumbs(true);
+      b.setButtonText(t.thumbsClear(thumbCount() + tileCount())).onClick(async () => {
+        const n = (await pruneThumbs(true)) + (await pruneTiles(true));
         new Notice(t.thumbsCleared(n));
-        b.setButtonText(t.thumbsClear(thumbCount()));
+        b.setButtonText(t.thumbsClear(thumbCount() + tileCount()));
       }),
     );
     const bu = backupUsage();
@@ -285,6 +419,10 @@ class ImageSettingTab extends PluginSettingTab {
       .setName(t.settingsCleanup)
       .setDesc(t.settingsCleanupDesc)
       .addButton((b) => b.setButtonText(t.cleanupOpen).onClick(() => this.plugin.openCleanup()));
+    new Setting(el)
+      .setName(t.libraryTitle)
+      .setDesc(t.settingsLibraryDesc)
+      .addButton((b) => b.setButtonText(t.libraryOpen).onClick(() => void this.plugin.openLibrary()));
     new Setting(el).setName(t.headOther).setHeading();
     toggle(t.settingsConflict, t.settingsConflictDesc, "conflictCheck");
     const f = findConflicts(this.app);
