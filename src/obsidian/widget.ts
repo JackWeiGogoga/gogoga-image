@@ -5,13 +5,13 @@
 
 import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { type App, editorInfoField, Menu, Notice, Platform, setIcon, setTooltip, type TFile } from "obsidian";
-import { type Align, editMeta, applyEdits, parseImgLine, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
-import { openImageViewer } from "../core/image-viewer";
+import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, setTooltip, type TFile } from "obsidian";
+import { type Align, editMeta, applyEdits, findBlocks, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
+import { type Gallery, openImageViewer } from "../core/image-viewer";
 import { joinRow, MAX_ROW, moveTo, removeImg, type Side, splitOut } from "../core/ops";
 import { t } from "../i18n";
 import type { BlockPos, Selected } from "./live-preview";
-import { imgFile } from "./render";
+import { imgFile, imgSrc } from "./render";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
 import { EditModal, savedNotice } from "./edit-modal";
 import { canEdit } from "./files";
@@ -26,6 +26,11 @@ interface Bound {
   select: (view: EditorView, p: BlockPos, idx: number) => void;
   selField: StateField<Selected | null>;
   write: WriteFn;
+}
+
+/** 编辑器里我们画的部件：顶格的块是编辑区的直接子元素，列表图在列表那一行里 */
+function roots(view: EditorView): HTMLElement[] {
+  return Array.from(view.contentDOM.querySelectorAll<HTMLElement>(":scope > .ggi-lp, :scope > .cm-line .ggi-lp-list"));
 }
 
 function docLines(view: EditorView): string[] {
@@ -50,6 +55,21 @@ export class WidgetHost {
 
   constructor(readonly app: App, blocksOf: (view: EditorView) => BlockPos[]) {
     this.blocksOf = blocksOf;
+  }
+
+  /** 看大图时能切换的一组：这篇笔记里我们接管的所有图，按文件里的顺序（屏幕外没画出来的也算） */
+  gallery(view: EditorView, p: BlockPos, idx: number): Gallery {
+    const path = this.path(view);
+    const items: Gallery["items"] = [];
+    let index = 0;
+    for (const b of findBlocks(docLines(view)))
+      b.imgs.forEach((im, i) => {
+        const src = imgSrc(this.app, im, path);
+        if (!src) return;
+        if (b.start === p.block.start && i === idx) index = items.length;
+        items.push({ src, alt: im.alt });
+      });
+    return { items, index };
   }
 
   /** 裁剪、旋转、翻转这张图 */
@@ -84,7 +104,7 @@ export class WidgetHost {
     if (!img) return;
     const size = img.width !== undefined ? String(img.width) + (img.height !== undefined ? "x" + img.height : "") : "";
     const after = before.slice();
-    after[i] = remoteLink(img.alt, size, url);
+    after[i] = (img.prefix ?? "") + remoteLink(img.alt, size, url);
     this.b.write(view, before, after);
   }
 
@@ -127,7 +147,7 @@ export class WidgetHost {
   }
 
   private rootOf(view: EditorView, from: number): HTMLElement | null {
-    for (const el of Array.from(view.contentDOM.querySelectorAll<HTMLElement>(":scope > .ggi-lp"))) {
+    for (const el of roots(view)) {
       try {
         if (view.posAtDOM(el) === from) return el;
       } catch {
@@ -147,6 +167,9 @@ export class WidgetHost {
 
   /** 给新画出来的部件挂事件 */
   attach(view: EditorView, root: HTMLElement, widget: object): void {
+    // 捕获阶段：先于下面（和工具条、文字框里）拦住冒泡的那些处理，开着的菜单先关掉
+    // 用 pointerdown：图片上按下时 preventDefault 了 pointerdown，浏览器就不再发兼容的 mousedown
+    root.addEventListener("pointerdown", closeMenus, true);
     // 用 pointer 事件：鼠标和触屏一套代码（手机上拖手柄改宽度、拖缝改列宽）
     root.addEventListener("pointerdown", (e) => this.onDown(view, root, e));
     // 兼容的 mousedown 也拦住，不然编辑器会按指针再放一次光标、把选中清掉
@@ -172,7 +195,8 @@ export class WidgetHost {
       const img = (e.target as HTMLElement).closest<HTMLElement>(".ggi-cell")?.querySelector("img");
       if (!img || (e.target as HTMLElement).closest(".ggi-toolbar, .ggi-handle, .ggi-gap, .ggi-cap-input, .ggi-src")) return;
       e.preventDefault();
-      openImageViewer(img, "ggi-lightbox", t.closeImage);
+      const p = this.posOf(view, root);
+      openImageViewer(img, "ggi-lightbox", t.closeImage, undefined, p ? this.gallery(view, p, this.cellIndex(e.target as HTMLElement)) : undefined);
     });
     root.addEventListener("contextmenu", (e) => {
       const p = this.posOf(view, root);
@@ -226,7 +250,8 @@ export class WidgetHost {
     e.stopPropagation();
     view.focus();
     this.b.select(view, p, idx);
-    if (target.closest(".ggi-cell")) this.maybeDrag(view, root, p, idx, e);
+    // 列表图不能拖去并排、挪位置（并排要写注释，会打断列表）
+    if (target.closest(".ggi-cell") && !p.block.list) this.maybeDrag(view, root, p, idx, e);
   }
 
   /** 按住图片拖：超过几像素才算拖，拖到别的图旁边并排、拖到两段之间挪位置 */
@@ -278,7 +303,7 @@ export class WidgetHost {
   /** 鼠标在 (x, y) 时放下去会怎样 */
   private dropAt(view: EditorView, src: BlockPos, srcIdx: number, x: number, y: number): Drop | null {
     const hit = view.dom.ownerDocument.elementFromPoint(x, y) as HTMLElement | null;
-    const cell = hit?.closest<HTMLElement>(".ggi-lp .ggi-cell");
+    const cell = hit?.closest<HTMLElement>(".ggi-lp:not(.ggi-lp-list) .ggi-cell");
     if (cell) {
       const root = cell.closest<HTMLElement>(".ggi-lp")!;
       const dst = this.posOf(view, root);
@@ -341,15 +366,26 @@ export class WidgetHost {
     const img = cell?.querySelector("img");
     if (!cell || !img) return;
     const doc = root.ownerDocument;
-    const left = handle.hasClass("is-left");
+    // 左右两条边、四个角（群友：多数软件拖角改大小，习惯了）。图片只存宽度、按比例缩放：
+    // 拖角时横竖两个方向都算，取动得多的那个（竖着拖按宽高比换成宽度）
+    const left = handle.hasClass("is-left") || handle.hasClass("is-tl") || handle.hasClass("is-bl");
+    const vy = handle.hasClass("is-tl") || handle.hasClass("is-tr") ? -1 : handle.hasClass("is-bl") || handle.hasClass("is-br") ? 1 : 0;
     const center = root.hasClass("ggi-a-center");
-    const w0 = img.getBoundingClientRect().width;
-    const max = root.getBoundingClientRect().width;
+    const box = img.getBoundingClientRect();
+    const w0 = box.width;
+    const ratio = box.height > 0 ? w0 / box.height : 1;
+    // 列表图的部件和图一样宽：最大到这一行的右边
+    const line = p.block.list ? root.closest<HTMLElement>(".cm-line") : null;
+    const max = line ? line.getBoundingClientRect().right - parseFloat(getComputedStyle(line).paddingRight || "0") - img.getBoundingClientRect().left : root.getBoundingClientRect().width;
     const x0 = e.clientX;
+    const y0 = e.clientY;
     let w = w0;
     root.addClass("is-resizing");
     const move = (ev: MouseEvent): void => {
-      const dx = (ev.clientX - x0) * (left ? -1 : 1) * (center ? 2 : 1);
+      const byX = (ev.clientX - x0) * (left ? -1 : 1) * (center ? 2 : 1);
+      // 竖着拖：图的上边不动，下边跟着鼠标走，不用像横向居中那样乘 2
+      const byY = vy ? (ev.clientY - y0) * vy * ratio : 0;
+      const dx = Math.abs(byY) > Math.abs(byX) ? byY : byX;
       w = Math.max(32, Math.min(max, w0 + dx));
       cell.style.setProperty("--ggi-w", `${Math.round(w)}px`);
       cell.style.removeProperty("--ggi-h");
@@ -420,24 +456,66 @@ export class WidgetHost {
     this.b.write(view, before, applyEdits(before, [edit]), undefined, { from: p.from, idx: sel?.from === p.from ? sel.idx : 0 });
   }
 
+  /**
+   * 右键菜单：Obsidian 原生图片菜单的各项都保留（同样的文字、分组、顺序：复制图片、替换、移除、重置大小、
+   * 打开 / 重命名 / 别的插件挂在文件菜单上的项、删除图片），我们自己的项放在原生「图片」一组后面。
+   * 用的都是公开接口：handleLinkContextMenu（打开、重命名，并触发 file-menu）、promptForDeletion（按 Obsidian 的删除设置进回收站）
+   */
   private menu(view: EditorView, p: BlockPos, idx: number): Menu {
     const m = new Menu();
+    (m as Menu & { addSections?: (s: string[]) => Menu }).addSections?.(["title", "image", "ggi-view", "ggi-edit", "ggi-layout"]);
     const img = p.block.imgs[idx];
-    const file = imgFile(this.app, img, this.path(view));
+    const sourcePath = this.path(view);
+    const file = imgFile(this.app, img, sourcePath);
     const el = this.rootOf(view, p.from)?.querySelectorAll(".ggi-cell")[idx]?.querySelector("img");
-    if (el) m.addItem((i) => i.setTitle(t.view).setIcon("maximize-2").onClick(() => openImageViewer(el, "ggi-lightbox", t.closeImage)));
-    if (el) m.addItem((i) => i.setTitle(t.copyImage).setIcon("copy").onClick(() => void copyImage(el)));
-    m.addItem((i) => i.setTitle(t.showSource).setIcon("code").onClick(() => this.showSource(view, p)));
-    m.addItem((i) => i.setTitle(t.copyMarkdown).setIcon("file-code").onClick(() => {
-      void navigator.clipboard.writeText(p.block.imgs.length > 1 ? img.raw : view.state.sliceDoc(p.from, p.to)).then(() => new Notice(t.copied));
-    }));
+    const lines = (): string[] => docLines(view);
+    // 原生「图片」一组
+    if (el) m.addItem((i) => i.setSection("image").setTitle(obsidianText("interface.menu.copy-image", t.copyImage)).setIcon("lucide-copy").onClick(() => void copyImage(el)));
+    if (file) m.addItem((i) => i.setSection("image").setTitle(obsidianText("plugins.canvas.action-swap-file", t.swapImage)).setIcon("lucide-arrow-left-right").onClick(() => this.swap(view, img, sourcePath)));
+    m.addItem((i) =>
+      i
+        .setSection("image")
+        .setTitle(obsidianText("editor.menu.remove-image", t.remove))
+        .setIcon("lucide-image-minus")
+        .onClick(() => this.removeAt(view, img)),
+    );
+    if (p.block.imgs.length === 1) {
+      m.addItem((i) =>
+        i
+          .setSection("image")
+          .setTitle(obsidianText("editor.menu.reset-size", t.resetSize))
+          .setIcon("lucide-rotate-ccw")
+          .setDisabled(img.width === undefined)
+          .onClick(() => {
+            if (img.width === undefined) return;
+            const before = lines();
+            const i0 = findLine(before, img);
+            if (i0 < 0) return;
+            const after = before.slice();
+            after[i0] = setImgWidth(img, null);
+            this.b.write(view, before, after, undefined, { from: p.from, idx });
+          }),
+      );
+    }
+    // 我们的
+    if (el) m.addItem((i) => i.setSection("ggi-view").setTitle(t.view).setIcon("maximize-2").onClick(() => openImageViewer(el, "ggi-lightbox", t.closeImage, undefined, this.gallery(view, p, idx))));
+    m.addItem((i) => i.setSection("ggi-view").setTitle(t.showSource).setIcon("code").onClick(() => this.showSource(view, p)));
+    m.addItem((i) =>
+      i
+        .setSection("ggi-view")
+        .setTitle(t.copyMarkdown)
+        .setIcon("file-code")
+        .onClick(() => {
+          void navigator.clipboard.writeText(p.block.imgs.length > 1 ? img.raw : view.state.sliceDoc(p.from, p.to)).then(() => new Notice(t.copied));
+        }),
+    );
     if (canEdit(file)) {
-      m.addSeparator();
-      m.addItem((i) => i.setTitle(t.editImage).setIcon("crop").onClick(() => this.edit(view, p, idx)));
-      m.addItem((i) => i.setTitle(t.annotate).setIcon("pencil-line").onClick(() => this.annotate(view, p, idx)));
+      m.addItem((i) => i.setSection("ggi-edit").setTitle(t.editImage).setIcon("crop").onClick(() => this.edit(view, p, idx)));
+      m.addItem((i) => i.setSection("ggi-edit").setTitle(t.annotate).setIcon("pencil-line").onClick(() => this.annotate(view, p, idx)));
       if (hasBackup(file))
         m.addItem((i) =>
           i
+            .setSection("ggi-edit")
             .setTitle(t.restoreBefore)
             .setIcon("history")
             .onClick(() =>
@@ -449,40 +527,72 @@ export class WidgetHost {
             ),
         );
     }
-    const origin = img.kind === "wiki" || !/^[a-z][a-z0-9+.-]*:/i.test(img.target) ? originOf(linkPath(img), file) : undefined;
-    if (origin) {
-      m.addSeparator();
-      m.addItem((i) => i.setTitle(t.backToRemote).setIcon("globe").onClick(() => this.toRemote(view, img.line, img.raw, origin)));
-    }
-    if (file) {
-      m.addSeparator();
-      m.addItem((i) => i.setTitle(t.openTab).setIcon("file-plus").onClick(() => void this.app.workspace.getLeaf("tab").openFile(file)));
-      if (Platform.isDesktopApp) {
-        const a = this.app as App & { openWithDefaultApp?: (p: string) => void; showInFolder?: (p: string) => void };
-        if (a.openWithDefaultApp) m.addItem((i) => i.setTitle(t.openDefault).setIcon("external-link").onClick(() => a.openWithDefaultApp!(file.path)));
-        if (a.showInFolder) m.addItem((i) => i.setTitle(t.showInFolder).setIcon("folder-open").onClick(() => a.showInFolder!(file.path)));
-      }
-    }
+    if (p.block.meta.wrap) m.addItem((i) => i.setSection("ggi-layout").setTitle(t.unwrap).setIcon("pilcrow").onClick(() => this.setMeta(view, p, { wrap: undefined, n: undefined })));
     if (p.block.imgs.length > 1) {
-      m.addItem((i) => i.setTitle(t.splitOut).setIcon("ungroup").onClick(() => {
-        const before = docLines(view);
-        const after = splitOut(before, p.block.start, idx);
-        if (after) this.b.write(view, before, after);
-      }));
+      m.addItem((i) =>
+        i
+          .setSection("ggi-layout")
+          .setTitle(t.splitOut)
+          .setIcon("ungroup")
+          .onClick(() => {
+            const before = lines();
+            const after = splitOut(before, p.block.start, idx);
+            if (after) this.b.write(view, before, after);
+          }),
+      );
     }
-    m.addSeparator();
-    m.addItem((i) => i.setTitle(t.remove).setIcon("trash-2").setWarning(true).onClick(() => {
-      const before = docLines(view);
-      this.b.write(view, before, removeImg(before, p.block.start, idx), { anchor: p.from });
-    }));
-    if (file) this.app.workspace.trigger("file-menu", m, file, "gogoga-image");
+    const origin = img.kind === "wiki" || !/^[a-z][a-z0-9+.-]*:/i.test(img.target) ? originOf(linkPath(img), file) : undefined;
+    if (origin) m.addItem((i) => i.setSection("ggi-layout").setTitle(t.backToRemote).setIcon("globe").onClick(() => this.toRemote(view, img.line, img.raw, origin)));
+    // 原生：在新标签页打开、重命名……（并触发 file-menu，别的插件挂的项也在）
+    if (file) this.app.workspace.handleLinkContextMenu(m, file.path, sourcePath);
+    // 原生「删除图片」：文件按 Obsidian 的删除设置删掉（确认框、系统回收站或库里的 .trash），再把这里的引用去掉
+    if (file) {
+      m.addItem((i) =>
+        i
+          .setSection("danger")
+          .setTitle(obsidianText("editor.menu.delete-image", t.deleteImage))
+          .setIcon("lucide-trash-2")
+          .setWarning(true)
+          .onClick(async () => {
+            if (await this.app.fileManager.promptForDeletion(file)) this.removeAt(view, img);
+          }),
+      );
+    }
     return m;
+  }
+
+  /** 去掉这张图的引用（并排里只去掉这一张）；按原文找它现在在哪一行（菜单弹出后笔记可能改过） */
+  private removeAt(view: EditorView, img: Img): void {
+    if (!view.dom.isConnected) return;
+    const before = docLines(view);
+    const i = findLine(before, img);
+    if (i < 0) return;
+    const b = findBlocks(before).find((x) => i >= x.start && i < x.end);
+    if (!b) return;
+    const from = view.state.doc.line(b.start + 1).from;
+    this.b.write(view, before, removeImg(before, b.start, i - b.start), { anchor: from });
+  }
+
+  /** 原生「替换」：选库里的另一张图，换掉这一行的链接（宽度、替代文字不变；链接格式按 Obsidian 的设置） */
+  private swap(view: EditorView, img: Img, sourcePath: string): void {
+    new ImagePicker(this.app, (f) => {
+      if (!view.dom.isConnected) return;
+      const before = docLines(view);
+      const i = findLine(before, img);
+      if (i < 0) return;
+      const link = "!" + this.app.fileManager.generateMarkdownLink(f, sourcePath);
+      const fresh = parseImgLine(link, i);
+      if (!fresh) return;
+      const after = before.slice();
+      after[i] = renderImg({ ...fresh, alt: img.alt, width: img.width, height: img.height, prefix: img.prefix });
+      this.b.write(view, before, after);
+    }).open();
   }
 
   /** 按选中状态给部件加 / 去掉工具条、手柄；框选范围盖住的块加高亮 */
   paint(view: EditorView, sel: Selected | null, blocks: BlockPos[]): void {
     const main = view.state.selection.main;
-    for (const root of Array.from(view.contentDOM.querySelectorAll<HTMLElement>(":scope > .ggi-lp"))) {
+    for (const root of roots(view)) {
       const p = this.posOf(view, root);
       const on = !!p && !!sel && sel.from === p.from;
       root.toggleClass("is-in-range", !!p && !main.empty && main.from <= p.from && main.to >= p.to);
@@ -521,6 +631,7 @@ export class WidgetHost {
       if (!c || c.hasClass("is-missing")) return;
       c.createDiv({ cls: "ggi-handle is-left" });
       c.createDiv({ cls: "ggi-handle is-right" });
+      for (const k of ["tl", "tr", "bl", "br"]) c.createDiv({ cls: `ggi-handle is-corner is-${k}` });
       return;
     }
     cells.slice(0, -1).forEach((c, i) => {
@@ -547,16 +658,40 @@ export class WidgetHost {
       });
       return b;
     };
+    // 列表图：对齐、环绕、题注要在图片下面写一行注释，会打断列表：灰掉，悬停说原因
+    const off = (icon: string, label: string): void => {
+      const b = bar.createEl("button", { cls: "ggi-tb-btn clickable-icon is-disabled", attr: { "aria-label": label, "aria-disabled": "true", type: "button" } });
+      setIcon(b, icon);
+      setTooltip(b, `${label}：${t.listNoLayout}`, { placement: "top" });
+      b.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        new Notice(t.listNoLayout);
+      });
+    };
+    if (p.block.list) {
+      off("align-left", t.alignLeft);
+      off("align-center", t.alignCenter);
+      off("align-right", t.alignRight);
+      bar.createDiv({ cls: "ggi-tb-sep" });
+      off("pilcrow-left", t.wrapLeft);
+      off("pilcrow-right", t.wrapRight);
+      bar.createDiv({ cls: "ggi-tb-sep" });
+      off("captions", t.caption);
+    }
     const align = (a: Align) => () => this.setMeta(view, p, { a: a === "left" ? undefined : a, wrap: undefined });
-    btn("align-left", t.alignLeft, !meta.wrap && (meta.a ?? "left") === "left", align("left"));
-    btn("align-center", t.alignCenter, !meta.wrap && meta.a === "center", align("center"));
-    btn("align-right", t.alignRight, !meta.wrap && meta.a === "right", align("right"));
-    if (!row) {
+    if (!p.block.list) {
+      btn("align-left", t.alignLeft, !meta.wrap && (meta.a ?? "left") === "left", align("left"));
+      btn("align-center", t.alignCenter, !meta.wrap && meta.a === "center", align("center"));
+      btn("align-right", t.alignRight, !meta.wrap && meta.a === "right", align("right"));
+    }
+    if (!row && !p.block.list) {
       bar.createDiv({ cls: "ggi-tb-sep" });
       const wrap = (w: Wrap) => (ev: MouseEvent) => {
         if (meta.wrap === w) {
-          // 已经是这一边：弹出段数选择
+          // 已经是这一边：弹出取消环绕、段数选择
           const m = new Menu();
+          m.addItem((i) => i.setTitle(t.unwrap).setIcon("pilcrow").onClick(() => this.setMeta(view, p, { wrap: undefined, n: undefined })));
+          m.addSeparator();
           m.addItem((i) => i.setTitle(t.wrapToHeading).setChecked(!meta.n).onClick(() => this.setMeta(view, p, { n: undefined })));
           for (const n of [1, 2, 3, 5]) m.addItem((i) => i.setTitle(t.wrapN(n)).setChecked(meta.n === n).onClick(() => this.setMeta(view, p, { n })));
           m.showAtMouseEvent(ev);
@@ -567,8 +702,10 @@ export class WidgetHost {
       btn("pilcrow-left", t.wrapLeft, meta.wrap === "left", wrap("left"));
       btn("pilcrow-right", t.wrapRight, meta.wrap === "right", wrap("right"));
     }
-    bar.createDiv({ cls: "ggi-tb-sep" });
-    btn("captions", t.caption, !!meta.cap, () => this.editCaption(view, root, p));
+    if (!p.block.list) {
+      bar.createDiv({ cls: "ggi-tb-sep" });
+      btn("captions", t.caption, !!meta.cap, () => this.editCaption(view, root, p));
+    }
     const cur = view.state.field(this.b.selField)?.idx ?? 0;
     if (canEdit(imgFile(this.app, p.block.imgs[cur] ?? p.block.imgs[0], this.path(view)))) {
       btn("crop", t.editImage, false, () => this.edit(view, p, cur));
@@ -698,6 +835,56 @@ function showDrop(mark: HTMLElement, d: Drop | null): void {
   mark.style.setProperty("--w", `${d.rect.w}px`);
   mark.style.setProperty("--h", `${d.rect.h}px`);
   mark.setAttr("aria-label", d.ok ? "" : t.rowFull);
+}
+
+/** Obsidian 自己的界面文字（和原生菜单一字不差，跟着 Obsidian 的语言）；拿不到用我们的 */
+function obsidianText(key: string, fallback: string): string {
+  try {
+    const i18 = (window as unknown as { i18next?: { t(k: string): unknown } }).i18next;
+    const s = i18?.t(key);
+    if (typeof s === "string" && s && s !== key) return s;
+  } catch {
+    /* 用我们的 */
+  }
+  return fallback;
+}
+
+/** 这张图现在在哪一行：原来那行没变就是它，否则按原文找；找不到 -1 */
+function findLine(lines: string[], img: Img): number {
+  return lines[img.line] === img.raw ? img.line : lines.indexOf(img.raw);
+}
+
+const PICK_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]);
+
+/** 选库里的一张图（原生「替换」用的那种搜索框） */
+class ImagePicker extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private readonly pick: (f: TFile) => void) {
+    super(app);
+    this.setPlaceholder(t.swapPlaceholder);
+  }
+
+  getItems(): TFile[] {
+    return this.app.vault.getFiles().filter((f) => PICK_EXT.has(f.extension.toLowerCase()));
+  }
+
+  getItemText(f: TFile): string {
+    return f.path;
+  }
+
+  onChooseItem(f: TFile): void {
+    this.pick(f);
+  }
+}
+
+/**
+ * Obsidian 的菜单靠窗口上冒泡的 mousedown / click 判断「点了外面」来关。部件上按下时要 stopPropagation
+ * （不然编辑器再按指针放一次光标），菜单就收不到，开着菜单点下一张图时菜单一直不关。
+ * 这里替它补一次：页面上开着菜单，就在 body 上发一个 mousedown（点在菜单外面），菜单自己关掉。
+ */
+function closeMenus(e: PointerEvent): void {
+  const doc = (e.target as Node | null)?.ownerDocument;
+  if (!doc?.body.querySelector(".menu")) return;
+  doc.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: doc.defaultView, clientX: e.clientX, clientY: e.clientY, button: e.button }));
 }
 
 async function copyImage(shown: HTMLImageElement): Promise<void> {

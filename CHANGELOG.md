@@ -4,6 +4,21 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+- Images in list items work now: when a list item holds just one image (`- ![[a.png|300]]`, indented or numbered lists too), click it to get the toolbar. Resizing by the edges or corners (the list marker is kept), crop, annotate, show source, the right-click menu and the image viewer all work. Align, wrap and caption need a layout comment that would break the list, so they are greyed out with the reason, and the image can't be dragged next to others. With it selected, Enter starts a new list item (numbered lists count up).
+- Switch to the previous / next image in the viewer: ←/→ (↑/↓ and PageUp/PageDown too), the arrow buttons on both sides, or swipe left / right when not zoomed in. The bottom right shows "n / total", and it stops at either end. Every image the plugin handles in the note counts, including ones off screen that aren't drawn yet and images in lists.
+- Drag any of the four corners of a single image to resize it (as most apps do), keeping its proportions; for centred images a horizontal drag counts double, like dragging the sides.
+
+### Improved
+- The right-click menu keeps Obsidian's own items (they disappeared once the plugin took over). **Delete image** asks first and moves the file to the trash per your deletion setting, like Obsidian does; the plugin's old **Delete** is now **Remove image**.
+- Click the wrap button again to turn wrapping off; **Remove wrap** is also in the right-click menu.
+
+### Fixed
+- Clicking another image while the right-click menu was open didn't close the menu.
+- Exporting to PDF lost the image layout (centring, rows, captions and wrapping). The exported PDF now matches the note.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
@@ -28,5 +43,6 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/JackWeiGogoga/gogoga-image/releases/tag/0.1.0

@@ -5,6 +5,8 @@
  *   复制、剪切的是这块的源码；
  * - 在块后面一行的开头按 Backspace、块前面一行的末尾按 Delete：先选中图片，不把行并进图片行；
  * - 改动都是一次事务（单独一步撤销）。
+ * 列表图（`- ![[a.png]]`）不换整行：只把列表记号后面的链接换成行内部件，列表记号照常由 Obsidian 画；
+ * 光标能停在它前后（行内部件本身光标进不去），选中后回车新起一个列表项。
  */
 
 import { EditorSelection, EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Text, Transaction } from "@codemirror/state";
@@ -18,7 +20,7 @@ import type { WidgetHost } from "./widget";
 
 export interface BlockPos {
   block: Block;
-  /** 文档里的起止位置（第一张图行首 ～ 最后一行行尾，含注释） */
+  /** 文档里的起止位置（第一张图行首 ～ 最后一行行尾，含注释；列表图从列表记号后面算起） */
   from: number;
   to: number;
 }
@@ -41,7 +43,7 @@ function docLines(doc: Text): string[] {
 }
 
 function positions(doc: Text): BlockPos[] {
-  return findBlocks(docLines(doc)).map((block) => ({ block, from: doc.line(block.start + 1).from, to: doc.line(lastLine(block) + 1).to }));
+  return findBlocks(docLines(doc)).map((block) => ({ block, from: doc.line(block.start + 1).from + (block.imgs[0].prefix?.length ?? 0), to: doc.line(lastLine(block) + 1).to }));
 }
 
 /** 文件里所有图片块的位置；不在实时预览、关了接管时为空 */
@@ -81,6 +83,7 @@ class BlockWidget extends WidgetType {
     readonly host: WidgetHost,
     private readonly lastHeight: number,
     readonly epoch = imageEpoch(),
+    readonly list = false,
   ) {
     super();
   }
@@ -91,7 +94,7 @@ class BlockWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const root = createDiv();
-    root.className = "ggi-lp";
+    root.className = this.list ? "ggi-lp ggi-lp-list" : "ggi-lp";
     renderBlock(root, this.block, { app: this.host.app, sourcePath: this.path, thumbs: true });
     this.host.attach(view, root, this);
     return root;
@@ -123,6 +126,11 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
       }
       return undefined;
     });
+    if (b.block.list) {
+      // 列表图：行内部件，只换列表记号后面的链接
+      items.push({ from: b.from, to: b.to, deco: Decoration.replace({ widget: new BlockWidget(b.block, state.sliceDoc(b.from, b.to), path, host, lastHeight, imageEpoch(), true) }) });
+      continue;
+    }
     items.push({ from: b.from, to: b.to, deco: Decoration.replace({ block: true, widget: new BlockWidget(b.block, state.sliceDoc(b.from, b.to), path, host, lastHeight) }) });
     if (b.block.meta.wrap) {
       const end = wrapEnd(lines, b.block);
@@ -189,7 +197,8 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
   const keepCursorOut = Prec.highest(
     EditorState.transactionFilter.of((tr) => {
       if (!tr.selection && !tr.docChanged) return tr;
-      const blocks = tr.state.field(blocksField, false);
+      // 列表图是行内部件：光标本来就进不去，前后能停，不用挪
+      const blocks = tr.state.field(blocksField, false)?.filter((b) => !b.block.list);
       if (!blocks || blocks.length === 0) return tr;
       const doc = tr.state.doc;
       const prev = tr.startState.selection;
@@ -241,7 +250,7 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
     if (!p) return false;
     const lines = docLines(view.state.doc);
     const next = removeImg(lines, p.block.start, sel.idx);
-    writeLines(view, lines, next, { anchor: Math.min(p.from, Math.max(0, next.join("\n").length)) });
+    writeLines(view, lines, next, { anchor: Math.min(view.state.doc.lineAt(p.from).from, Math.max(0, next.join("\n").length)) });
     return true;
   };
 
@@ -251,7 +260,9 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
     if (!sel) return false;
     const p = view.state.field(blocksField).find((b) => b.from === sel.from);
     if (!p) return false;
-    view.dispatch({ changes: { from: p.to, insert: "\n" + text }, selection: { anchor: p.to + 1 + text.length }, effects: selectEffect.of(null), userEvent: "input.image", scrollIntoView: true });
+    // 列表图：新起的是下一个列表项（同样的缩进和记号，序号加一）
+    const lead = p.block.list ? nextListPrefix(p.block.imgs[0].prefix ?? "") : "";
+    view.dispatch({ changes: { from: p.to, insert: "\n" + lead + text }, selection: { anchor: p.to + 1 + lead.length + text.length }, effects: selectEffect.of(null), userEvent: "input.image", scrollIntoView: true });
     return true;
   };
 
@@ -295,7 +306,8 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
     const p = view.state.field(blocksField).find((b) => b.from === sel.from);
     if (!p) return false;
     const doc = view.state.doc;
-    const anchor = dir === "up" ? (p.from > 0 ? p.from - 1 : park(doc, p)) : park(doc, p);
+    const start = doc.lineAt(p.from).from;
+    const anchor = dir === "up" ? (start > 0 ? start - 1 : park(doc, p)) : park(doc, p);
     view.dispatch({ selection: { anchor }, effects: selectEffect.of(null), scrollIntoView: true });
     return true;
   };
@@ -404,6 +416,11 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
   host.bind({ select, selField, write: writeLines });
 
   return [blocksField, padsField, decoField, selField, keepCursorOut, keys, input, clip, viewPlugin, EditorView.editorAttributes.compute([selField], (s): Record<string, string> => (s.field(selField) ? { class: "ggi-has-selected" } : {}))];
+}
+
+/** 列表图后面新起一项用的记号：缩进、符号不变，序号加一 */
+export function nextListPrefix(prefix: string): string {
+  return prefix.replace(/^([ \t]*)(\d{1,9})([.)])/, (_m, sp: string, n: string, d: string) => `${sp}${Number(n) + 1}${d}`);
 }
 
 /** 块后面一行的开头按 Backspace：先选中块（这一行是空的就顺手删掉） */

@@ -7,6 +7,9 @@
  *
  * 一条注释管它上面紧挨着的几张图：row 写几张就管几张（并排，2～4 张），不写就只管一张。
  * 没被注释管到的图片行各自是一块（原样显示）。注释坏了、上面没有图片，就当它不存在。
+ *
+ * 列表项里只有一张图（`- ![[a.png|300]]`、`  1. ![](a.png)`）也认，算「列表图」：只能改宽度、裁剪标注这些，
+ * 不管注释（对齐、环绕、题注、并排要在图片下面写一行注释，写进列表会打断列表，脑图笔记里列表就是节点）。
  */
 
 export type Align = "left" | "center" | "right";
@@ -41,6 +44,8 @@ export interface Img {
   height?: number;
   /** 链接里写的对齐（兼容 Image Captions 的 |left / |right / |center） */
   align?: Align;
+  /** 列表图：行首的列表记号连同缩进（如「  - 」「1. 」）；顶格的图没有 */
+  prefix?: string;
 }
 
 export interface Block {
@@ -52,6 +57,8 @@ export interface Block {
   metaLine: number | null;
   imgs: Img[];
   meta: Meta;
+  /** 列表图（列表项里只有这一张图）：没有注释、不能并排 */
+  list?: boolean;
 }
 
 export const META_PREFIX = "<!-- gogoga-image:";
@@ -84,11 +91,21 @@ function readParams(parts: string[]): Pick<Img, "alt" | "width" | "height" | "al
 
 const WIKI_RE = /^!\[\[([^\]|]+)((?:\|[^\]]*)?)\]\]$/;
 const MD_RE = /^!\[([^\]]*)\]\((<[^>]+>|[^\s)]+)(\s+"[^"]*")?\)$/;
+/** 列表记号：缩进 + -、*、+ 或 1. 1) + 空白 */
+const LIST_RE = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)/;
 
-/** 这一行是不是一张独占一行的图片（顶格；前后空白不算） */
+/** 这一行是不是一张独占一行的图片（顶格，或者列表项里只有它；前后空白不算） */
 export function parseImgLine(text: string, line = 0): Img | null {
-  if (/^\s/.test(text)) return null;
-  const t = text.trimEnd();
+  const li = LIST_RE.exec(text);
+  if (!li && /^\s/.test(text)) return null;
+  const prefix = li ? li[1] : "";
+  const t = text.slice(prefix.length).trimEnd();
+  const img = parseLink(t, text, line);
+  if (img && prefix) img.prefix = prefix;
+  return img;
+}
+
+function parseLink(t: string, text: string, line: number): Img | null {
   const w = WIKI_RE.exec(t);
   if (w) {
     const target = w[1].trim();
@@ -220,7 +237,7 @@ export function findBlocks(lines: string[]): Block[] {
     if (!meta) continue;
     const want = meta.row ?? 1;
     let s = i;
-    while (s > 0 && i - s < want && imgs[s - 1] && !owned[s - 1]) s--;
+    while (s > 0 && i - s < want && imgs[s - 1] && !imgs[s - 1]!.prefix && !owned[s - 1]) s--;
     if (s === i) continue;
     const got = i - s;
     if (got < 2) {
@@ -242,6 +259,10 @@ export function findBlocks(lines: string[]): Block[] {
   for (let i = 0; i < lines.length; i++) {
     const img = imgs[i];
     if (!img || owned[i]) continue;
+    if (img.prefix) {
+      blocks.push({ start: i, end: i + 1, metaLine: null, imgs: [img], meta: {}, list: true });
+      continue;
+    }
     blocks.push({ start: i, end: i + 1, metaLine: null, imgs: [img], meta: img.align ? { a: img.align } : {} });
   }
   return blocks.sort((a, b) => a.start - b.start);
@@ -259,15 +280,22 @@ export function blockAtLine(blocks: Block[], line: number): Block | undefined {
 
 /** 按字段写回一张图（链接里的对齐不写：对齐都放注释里） */
 export function renderImg(img: Img): string {
+  const pre = img.prefix ?? "";
   const size = img.width !== undefined ? String(img.width) + (img.height !== undefined ? "x" + img.height : "") : "";
   if (img.kind === "wiki") {
     const parts = [img.alt, size].filter((x) => x);
-    return `![[${img.target}${parts.map((p) => "|" + p).join("")}]]`;
+    return `${pre}![[${img.target}${parts.map((p) => "|" + p).join("")}]]`;
   }
-  const m = MD_RE.exec(img.raw.trimEnd());
+  const m = MD_RE.exec(linkPart(img));
   const url = m ? m[2] : /[\s()]/.test(img.target) ? `<${img.target}>` : img.target;
   const title = m?.[3] ?? "";
-  return `![${[img.alt, size].filter((x) => x).join("|")}](${url}${title})`;
+  return `${pre}![${[img.alt, size].filter((x) => x).join("|")}](${url}${title})`;
+}
+
+/** 这一行里链接那一段（列表图去掉前面的列表记号） */
+function linkPart(img: Img): string {
+  const raw = img.prefix && img.raw.startsWith(img.prefix) ? img.raw.slice(img.prefix.length) : img.raw;
+  return raw.trimEnd();
 }
 
 /** 改一张图的宽度（null 去掉宽度；高度跟着去掉，按原比例），返回新的这一行 */
@@ -349,7 +377,7 @@ export function retargetImg(img: Img, newName: string): string {
     const target = (i < 0 ? "" : path.slice(0, i + 1)) + newName + (sub !== undefined ? "#" + sub : "");
     return renderImg({ ...img, target });
   }
-  const m = MD_RE.exec(img.raw.trimEnd());
+  const m = MD_RE.exec(linkPart(img));
   if (!m) return img.raw;
   const angle = m[2].startsWith("<");
   const url = angle ? m[2].slice(1, -1) : m[2];

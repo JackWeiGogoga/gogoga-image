@@ -4,11 +4,14 @@
  *
  * 一块图片在阅读视图里是一个段落（<p> 里 图、<br>、图……），段落前面可能还连着几行文字：
  * 只把属于这块的那几张图从段落里摘出来，换成我们画的块，放在段落后面。
+ *
+ * 导出 PDF：Obsidian 把整篇一次渲染再调后处理，getSectionInfo 一律是 null、拿不到行号。
+ * 这时读整篇原文，把顶格的图片行按顺序和页面上独占一行的图片对上（引用、列表、表格里的不算），再照样换。
  */
 
-import type { App, MarkdownPostProcessorContext } from "obsidian";
-import { findBlocks, wrapEnd } from "../core/blocks";
-import { renderBlock } from "./render";
+import { type App, type MarkdownPostProcessorContext, MarkdownView, TFile } from "obsidian";
+import { type Block, findBlocks, type Img, wrapEnd } from "../core/blocks";
+import { imgFile, renderBlock } from "./render";
 
 export interface ReadingHost {
   app: App;
@@ -16,10 +19,16 @@ export interface ReadingHost {
 }
 
 export function readingProcessor(host: ReadingHost) {
-  return (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
+  return (el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> | void => {
     if (!host.enabled()) return;
     const info = ctx.getSectionInfo(el);
-    if (!info) return;
+    if (!info) {
+      if (!el.closest(".print")) return;
+      const p = exportBlocks(host, el, ctx);
+      // 印之前等我们换完（Obsidian 会等 ctx.promises）
+      (ctx as MarkdownPostProcessorContext & { promises?: Promise<unknown>[] }).promises?.push(p);
+      return p;
+    }
     const lines = info.text.split("\n");
     const blocks = findBlocks(lines);
     if (blocks.length === 0) return;
@@ -44,19 +53,130 @@ export function readingProcessor(host: ReadingHost) {
         if (idx >= 0) nodes.push(embeds[offset + idx]);
       }
       if (nodes.length !== b.imgs.length) continue;
-      // 摘掉这几张图前后的换行，图片元素本身挪进我们的块里
-      for (const n of nodes) {
-        const prev = n.previousSibling;
-        if (prev?.instanceOf(HTMLBRElement)) prev.remove();
-        const next = n.nextSibling;
-        if (next?.instanceOf(HTMLBRElement) && nodes.includes(next.nextSibling as HTMLElement)) next.remove();
-        n.remove();
-      }
-      const box = createDiv();
-      renderBlock(box, b, { app: host.app, sourcePath: ctx.sourcePath, reuse: nodes });
-      p.after(box);
+      replaceIn(p, b, nodes, host.app, ctx.sourcePath);
     }
-    // 段落摘空了（只剩空白、换行）就去掉
-    if (!p.textContent?.trim() && !p.querySelector("img, .internal-embed")) p.remove();
+    tidyParagraph(p);
   };
+}
+
+/** 这几张图从段落里摘出来（连同前后的换行），放进我们画的块，块放在段落后面 */
+function replaceIn(p: Element, b: Block, nodes: HTMLElement[], app: App, sourcePath: string): HTMLElement {
+  for (const n of nodes) {
+    const prev = n.previousSibling;
+    if (prev?.instanceOf(HTMLBRElement)) prev.remove();
+    const next = n.nextSibling;
+    if (next?.instanceOf(HTMLBRElement) && nodes.includes(next.nextSibling as HTMLElement)) next.remove();
+    n.remove();
+  }
+  const box = createDiv();
+  renderBlock(box, b, { app, sourcePath, reuse: nodes });
+  // 同一段落里有好几块时按顺序排在后面
+  let at: Element = p;
+  while (at.nextElementSibling?.hasClass("ggi-placed")) at = at.nextElementSibling;
+  box.addClass("ggi-placed");
+  at.after(box);
+  return box;
+}
+
+/** 段落摘空了（只剩空白、换行）就去掉 */
+function tidyParagraph(p: Element): void {
+  if (!p.textContent?.trim() && !p.querySelector("img, .internal-embed")) p.remove();
+}
+
+/** 笔记原文：打开着的视图里有就用（导出时一定开着），否则读文件 */
+async function noteText(app: App, path: string): Promise<string | null> {
+  let found: string | null = null;
+  app.workspace.iterateAllLeaves((leaf) => {
+    if (found === null && leaf.view instanceof MarkdownView && leaf.view.file?.path === path) found = leaf.view.getViewData();
+  });
+  if (found !== null) return found;
+  const f = app.vault.getAbstractFileByPath(path);
+  return f instanceof TFile ? app.vault.cachedRead(f) : null;
+}
+
+/** 段落里独占一行的图片：前后（跳过空白）是段落边界或换行。文字中间的图不算 */
+function aloneInLine(n: HTMLElement): boolean {
+  const side = (dir: "previousSibling" | "nextSibling"): boolean => {
+    let s = n[dir];
+    while (s && s.nodeType === Node.TEXT_NODE && !s.textContent?.trim()) s = s[dir];
+    return !s || (s as Element).instanceOf?.(HTMLBRElement) === true;
+  };
+  return side("previousSibling") && side("nextSibling");
+}
+
+function stripQuery(s: string): string {
+  return s.replace(/[?#].*$/, "");
+}
+
+function decodeSafe(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** 页面上的这个图片元素是不是这一行的图 */
+function sameImage(app: App, n: HTMLElement, img: Img, sourcePath: string): boolean {
+  const want = imgFile(app, img, sourcePath);
+  const src = n.getAttribute("src") ?? "";
+  if (!want) return src === img.target;
+  if (n.hasClass("internal-embed")) {
+    const f = app.metadataCache.getFirstLinkpathDest(decodeSafe(stripQuery(src)), sourcePath);
+    return f === want;
+  }
+  if (src === img.target || decodeSafe(src) === decodeSafe(img.target)) return true;
+  return stripQuery(src) === stripQuery(app.vault.getResourcePath(want));
+}
+
+/** 块后面第几个元素开始不再环绕：标题、分隔线，或者 n 段之后（和 wrapEnd 一样的规则，按元素数） */
+function clearAfter(box: HTMLElement, b: Block, root: HTMLElement): void {
+  // 从块（或包着它的那一节）往后数兄弟元素
+  let cur: Element = box;
+  while (!cur.nextElementSibling && cur.parentElement && cur.parentElement !== root) cur = cur.parentElement;
+  let seen = 0;
+  for (let s = cur.nextElementSibling; s; s = s.nextElementSibling) {
+    const first = s.matches("h1, h2, h3, h4, h5, h6, hr") ? s : s.firstElementChild;
+    const heading = !!first?.matches("h1, h2, h3, h4, h5, h6, hr");
+    // 只有注释、空的节不算一段
+    if (!heading && !s.textContent?.trim() && !s.querySelector("img, .internal-embed, table, hr")) continue;
+    if (heading || (b.meta.n && seen >= b.meta.n)) {
+      s.addClass("ggi-clear");
+      return;
+    }
+    seen++;
+  }
+}
+
+async function exportBlocks(host: ReadingHost, el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
+  const text = await noteText(host.app, ctx.sourcePath);
+  if (!text) return;
+  const lines = text.split("\n");
+  const blocks = findBlocks(lines);
+  if (!blocks.some((b) => b.metaLine !== null)) return;
+  const cands = Array.from(el.querySelectorAll<HTMLElement>("p > .internal-embed, p > img")).filter(
+    (n) => !n.parentElement!.closest("blockquote, li, table, .callout") && aloneInLine(n),
+  );
+  // 按顺序对：每张图往后找第一个对得上的；有一张找不到，后面的都不动（宁可不排，不能排错）
+  const found: { b: Block; nodes: HTMLElement[] }[] = [];
+  let j = 0;
+  outer: for (const b of blocks) {
+    const nodes: HTMLElement[] = [];
+    for (const im of b.imgs) {
+      let k = j;
+      while (k < cands.length && !sameImage(host.app, cands[k], im, ctx.sourcePath)) k++;
+      if (k >= cands.length) break outer;
+      nodes.push(cands[k]);
+      j = k + 1;
+    }
+    if (b.metaLine !== null && nodes.every((n) => n.parentElement === nodes[0].parentElement)) found.push({ b, nodes });
+  }
+  const paras = new Set<Element>();
+  for (const { b, nodes } of found) {
+    const p = nodes[0].parentElement!;
+    paras.add(p);
+    const box = replaceIn(p, b, nodes, host.app, ctx.sourcePath);
+    if (b.meta.wrap) clearAfter(box, b, el);
+  }
+  for (const p of paras) tidyParagraph(p);
 }

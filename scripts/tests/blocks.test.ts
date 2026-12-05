@@ -111,3 +111,37 @@ test("标注另存后改链接：只换文件名，宽度、alt 不动", () => {
   assert.equal(retargetImg(p("![](<assets/my pic.png> \"t\")"), "my pic-annotated.png"), "![](<assets/my pic-annotated.png> \"t\")");
   assert.equal(retargetImg(p("![](a/b.png)"), "b-x.png"), "![](a/b-x.png)");
 });
+
+test("列表图：列表项里只有一张图也认，记下列表记号", () => {
+  assert.equal(parseImgLine("- ![[Desk.jpg|1000]]")?.width, 1000);
+  assert.equal(parseImgLine("- ![[Desk.jpg|1000]]")?.prefix, "- ");
+  assert.equal(parseImgLine("  * ![](a.png)")?.prefix, "  * ");
+  assert.equal(parseImgLine("12. ![[a.png]]")?.prefix, "12. ");
+  assert.equal(parseImgLine("1) ![[a.png]]")?.prefix, "1) ");
+  assert.equal(parseImgLine("![[a.png]]")?.prefix, undefined, "顶格的没有列表记号");
+  assert.equal(parseImgLine("- 文字 ![[a.png]]"), null, "列表项里还有别的字不管");
+  assert.equal(parseImgLine("- [ ] ![[a.png]]"), null, "任务不管");
+  assert.equal(parseImgLine("-![[a.png]]"), null, "记号后面没空格不是列表");
+  assert.equal(parseImgLine("    ![[a.png]]"), null, "缩进的（不是列表）还是不管");
+});
+
+test("列表图：自成一块、没有注释，下面的注释不管它", () => {
+  const b = findBlocks(L('- ![[a.png|300]]\n<!-- gogoga-image: {"a":"center"} -->\n- ![[b.png]]\n![[c.png]]'));
+  assert.equal(b.length, 3);
+  assert.deepEqual([b[0].list, b[0].meta, b[0].metaLine], [true, {}, null]);
+  assert.equal(b[1].list, true);
+  assert.equal(b[2].list, undefined);
+  const row = findBlocks(L('- ![[a.png]]\n![[b.png]]\n<!-- gogoga-image: {"row":2} -->'));
+  assert.equal(row.find((x) => x.start === 1)?.imgs.length, 1, "列表图不并进下面的并排");
+  assert.equal(row.find((x) => x.start === 0)?.list, true);
+});
+
+test("列表图：改宽度、换链接都保留列表记号", () => {
+  const w = parseImgLine("  - ![[a.png|300]]")!;
+  assert.equal(setImgWidth(w, 420), "  - ![[a.png|420]]");
+  assert.equal(setImgWidth(w, null), "  - ![[a.png]]");
+  const m = parseImgLine('3. ![说明|200](assets/a.png "标题")')!;
+  assert.equal(setImgWidth(m, 250), '3. ![说明|250](assets/a.png "标题")');
+  assert.equal(retargetImg(w, "b.png"), "  - ![[b.png|300]]");
+  assert.equal(retargetImg(m, "b.png"), '3. ![说明|200](assets/b.png "标题")');
+});
