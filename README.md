@@ -25,7 +25,7 @@ Settings → Community plugins → turn off Restricted mode → Browse, search f
 Wherever a line holds exactly one image (`![[image.png]]` or `![](image.png)`), Live Preview and Reading view show it as an image block you can lay out.
 
 - **Select**: click an image to select it; a toolbar appears above it (below it when the image is at the top of the editor). Esc deselects, ↑ / ↓ move to the line above / below. Typing or pressing Enter while an image is selected starts a new line after it.
-- **Align**: left, center or right from the toolbar.
+- **Align**: left, center or right from the toolbar. With the gogoga theme's **Center images** option on, images you haven't aligned are centered by default.
 - **Wrap text**: "Image on the left" / "Image on the right" in the toolbar. The text after the image flows around it, by default up to the next heading or horizontal rule; click the same button again to wrap only 1–5 paragraphs. Click an align button to stop wrapping.
 - **Caption**: the caption button lets you type under the image; Enter to finish, Esc to cancel.
 - **Width**: drag the handles on either side of a selected image. The width is written as Obsidian's own `|300`; centered images grow on both sides.

@@ -4,6 +4,15 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### Added
+- Works with the gogoga theme's new **Center images** option. Image blocks you haven't aligned follow it and are centered; blocks you set to left, center or right keep their alignment, and choosing left on a centered block now really stays left. The Insert image dialog starts from the same default.
+
+### Fixed
+- In Live Preview, after formatting a note with Linter, the text next to a wrapped image started one line below the top of the image ([#2](https://github.com/JackWeiGogoga/gogoga-image/issues/2)). Linter also puts an empty line under the `<!-- gogoga-image -->` comment, and that line took up a line of height. It's now folded away in Live Preview, the same as in reading view, without changing the note; it shows again when the cursor is on it, so you can still type there.
+- After changing an image block's layout (alignment, wrap, rows) in the editor, reading view could keep showing the old layout until the note was reopened. Reading view now redraws the block as soon as its layout changes.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added
@@ -117,7 +126,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...HEAD
+[0.9.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...0.9.0
 [0.8.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0

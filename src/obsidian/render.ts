@@ -6,7 +6,7 @@
  */
 
 import { type App, TFile } from "obsidian";
-import { type Block, type Img, rowsOf } from "../core/blocks";
+import { type Align, type Block, type Img, rowsOf } from "../core/blocks";
 import { attachThumb } from "./thumbs";
 
 const ratios = new Map<string, number>();
@@ -52,6 +52,11 @@ export interface RenderOpts {
 }
 
 /** 链接指向的文件（本地图片）；找不到返回 null */
+/** 没设对齐的图按什么对齐：一般是左；主题可以用 --ggi-default-align: center 改成居中（gogoga 主题「图片居中」） */
+export function defaultAlign(el: HTMLElement): Align {
+  return getComputedStyle(el).getPropertyValue("--ggi-default-align").trim() === "center" ? "center" : "left";
+}
+
 export function imgFile(app: App, img: Img, sourcePath: string): TFile | null {
   if (img.kind === "md" && /^[a-z][a-z0-9+.-]*:/i.test(img.target)) return null;
   let path = img.target.split("#")[0];
@@ -115,6 +120,8 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
   const row = block.imgs.length >= 2;
   root.toggleClass("ggi-row", row);
   for (const a of ["left", "center", "right"]) root.toggleClass(`ggi-a-${a}`, !meta.wrap && (meta.a ?? "left") === a);
+  // 没设过对齐（跟着默认走）：主题可以把默认改成居中（gogoga 主题「图片居中」）
+  root.toggleClass("ggi-a-auto", !meta.wrap && !meta.a);
   root.toggleClass("ggi-wrap-left", meta.wrap === "left");
   root.toggleClass("ggi-wrap-right", meta.wrap === "right");
   root.toggleClass("ggi-inv", !!meta.inv);

@@ -13,14 +13,30 @@ import { type App, type MarkdownPostProcessorContext, MarkdownView, TFile } from
 import { type Block, expandInline, findBlocks, type Img, wrapEnd } from "../core/blocks";
 import { imgFile, renderBlock } from "./render";
 
+/**
+ * 这篇笔记里图片块的排版（每块的图片行 + 注释行）。阅读视图按段落文字缓存画好的段落：只改了图片下面的注释
+ * （对齐、加上或去掉注释）时，图片那一段原文没变，Obsidian 不重画它，排版就停在旧的样子。所以记下画的时候的排版，
+ * 再显示时排版变了就整篇重画（见 main.ts 的 syncReading）
+ */
+export function layoutSig(text: string): string {
+  const ex = expandInline(text.split("\n"));
+  return findBlocks(ex.lines)
+    .filter((b) => b.metaLine !== null)
+    .map((b) => b.imgs.map((i) => i.raw).join("\u0001") + "\u0002" + (b.metaLine !== null ? ex.lines[b.metaLine] : ""))
+    .join("\u0003");
+}
+
 export interface ReadingHost {
   app: App;
   enabled(): boolean;
+  /** 阅读视图画了一段：稍后核对排版有没有变（见 main.ts 的 syncReading） */
+  drawn?(): void;
 }
 
 export function readingProcessor(host: ReadingHost) {
   return (el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> | void => {
     if (!host.enabled()) return;
+    host.drawn?.();
     const info = ctx.getSectionInfo(el);
     if (!info) {
       if (!el.closest(".print")) return;

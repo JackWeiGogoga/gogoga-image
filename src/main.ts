@@ -2,7 +2,7 @@ import { type App, debounce, MarkdownView, Notice, Plugin, PluginSettingTab, Set
 import type { EditorView } from "@codemirror/view";
 import { t } from "./i18n";
 import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/live-preview";
-import { readingProcessor } from "./obsidian/reading";
+import { layoutSig, readingProcessor } from "./obsidian/reading";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
 import { hookAttachCommand, localizeNote, onPasteOrDrop, type PasteOpts } from "./obsidian/paste";
@@ -99,7 +99,8 @@ export default class GogogaImage extends Plugin {
       const f = this.app.vault.getAbstractFileByPath(p);
       return f instanceof TFile ? f : null;
     }));
-    this.registerMarkdownPostProcessor(readingProcessor({ app: this.app, enabled: () => this.settings.reading }));
+    const readingDrawn = this.syncReading();
+    this.registerMarkdownPostProcessor(readingProcessor({ app: this.app, enabled: () => this.settings.reading, drawn: readingDrawn }));
     this.addSettingTab(new ImageSettingTab(this.app, this));
 
     host.annotPrefs = () => ({ color: this.settings.annotColor, size: this.settings.annotSize, recent: [...this.settings.annotRecent] });
@@ -300,6 +301,50 @@ export default class GogogaImage extends Plugin {
     await this.saveData(this.settings);
     setCaptionAlt(this.settings.captionAlt);
     this.refreshAll();
+  }
+
+  /**
+   * 阅读视图跟上排版的改动：在编辑模式改了对齐、题注（只动了注释那一行）再切到阅读视图，或者旁边的阅读视图跟着编辑器变时，
+   * Obsidian 只重画变了的段落，图片那一段还是旧的排版。显示着的阅读视图排版和上次画的不一样就整篇重画
+   */
+  private syncReading(): () => void {
+    const drawn = new WeakMap<MarkdownView, string>();
+    // 阅读视图从藏着变成显示（切到阅读视图）时尺寸会变：用它当「切过来了」的信号，不依赖切换时有没有事件
+    const seen = new WeakSet<HTMLElement>();
+    const ro = new ResizeObserver(() => later());
+    this.register(() => ro.disconnect());
+    const check = (): void => {
+      if (!this.settings.reading) return;
+      this.app.workspace.iterateAllLeaves((leaf) => {
+        const v = leaf.view;
+        if (!(v instanceof MarkdownView)) return;
+        const box = v.previewMode?.containerEl;
+        if (box && !seen.has(box)) {
+          seen.add(box);
+          ro.observe(box);
+        }
+        if (v.getMode() !== "preview" || !v.file) return;
+        // 同一个视图换了笔记会整篇重画，按笔记路径分开记
+        const sig = v.file.path + "\u0004" + layoutSig(v.getViewData());
+        const before = drawn.get(v);
+        drawn.set(v, sig);
+        // 第一次看到、换了笔记：刚整篇画过，不用重画
+        if (before !== undefined && before !== sig && before.startsWith(v.file.path + "\u0004")) v.previewMode.rerender(true);
+      });
+    };
+    const later = debounce(check, 300, true);
+    // 切换模式时事件先到、视图过一会儿才变成阅读视图：马上看一次，稍后再看一次
+    const now = (): void => {
+      check();
+      later();
+    };
+    this.registerEvent(this.app.workspace.on("layout-change", now));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", now));
+    this.registerEvent(this.app.workspace.on("editor-change", later));
+    this.registerEvent(this.app.vault.on("modify", later));
+    // 阅读视图正在画（切到阅读视图、改了的段落重画）：画完再核对。整篇重画后排版一样，不会再重画
+    const soon = debounce(check, 50, true);
+    return () => soon();
   }
 
   /** 设置改了：编辑器重算图片块，阅读视图重画 */

@@ -12,7 +12,7 @@ import { arrange, joinRow, MAX_ROW, mergeNext, moveTo, newRow, nextMergeable, re
 import { MAX_GRID, rowOfImg, rowsOf } from "../core/blocks";
 import { t } from "../i18n";
 import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
-import { imgFile, imgSrc } from "./render";
+import { defaultAlign, imgFile, imgSrc } from "./render";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
 import { EditModal, savedNotice } from "./edit-modal";
 import { canEdit } from "./files";
@@ -465,7 +465,7 @@ export class WidgetHost {
     // 拖角时横竖两个方向都算，取动得多的那个（竖着拖按宽高比换成宽度）
     const left = handle.hasClass("is-left") || handle.hasClass("is-tl") || handle.hasClass("is-bl");
     const vy = handle.hasClass("is-tl") || handle.hasClass("is-tr") ? -1 : handle.hasClass("is-bl") || handle.hasClass("is-br") ? 1 : 0;
-    const center = root.hasClass("ggi-a-center");
+    const center = root.hasClass("ggi-a-center") || (root.hasClass("ggi-a-auto") && defaultAlign(root) === "center");
     const box = img.getBoundingClientRect();
     const w0 = box.width;
     const ratio = box.height > 0 ? w0 / box.height : 1;
@@ -849,11 +849,17 @@ export class WidgetHost {
       bar.createDiv({ cls: "ggi-tb-sep" });
       off("captions", t.caption);
     }
-    const align = (a: Align) => () => this.setMeta(view, p, { a: a === "left" ? undefined : a, wrap: undefined });
+    // 默认对齐一般是左；主题可以改成居中（--ggi-default-align）。点的就是现在的对齐：不动；点默认那种：跟着默认走（不写）
+    const def = defaultAlign(root);
+    const curA = meta.a ?? def;
+    const align = (a: Align) => () => {
+      if (!meta.wrap && a === curA) return;
+      this.setMeta(view, p, { a: a === def ? undefined : a, wrap: undefined });
+    };
     if (!p.block.list) {
-      btn("align-left", t.alignLeft, !meta.wrap && (meta.a ?? "left") === "left", align("left"));
-      btn("align-center", t.alignCenter, !meta.wrap && meta.a === "center", align("center"));
-      btn("align-right", t.alignRight, !meta.wrap && meta.a === "right", align("right"));
+      btn("align-left", t.alignLeft, !meta.wrap && curA === "left", align("left"));
+      btn("align-center", t.alignCenter, !meta.wrap && curA === "center", align("center"));
+      btn("align-right", t.alignRight, !meta.wrap && curA === "right", align("right"));
     }
     if (!row && !p.block.list) {
       bar.createDiv({ cls: "ggi-tb-sep" });

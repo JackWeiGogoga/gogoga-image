@@ -28,7 +28,9 @@ test("注释：读、写、转义、坏了当没有", () => {
   const w = writeMeta({ cap: "a --> b" })!;
   assert.ok(!w.slice(0, -3).includes("-->"), w);
   assert.deepEqual(parseMeta(w), { cap: "a --> b" });
-  assert.equal(writeMeta({ a: "left" }), null, "默认值不写");
+  assert.equal(writeMeta({}), null, "没东西不写");
+  // 明确选的左对齐也写（主题把默认对齐改成居中时要记住）；跟着默认走的是 a: undefined
+  assert.equal(writeMeta({ a: "left" }), '<!-- gogoga-image: {"a":"left"} -->');
   assert.equal(writeMeta({ row: 2, cols: [1, 2, 3] }), '<!-- gogoga-image: {"row":2} -->', "列数对不上不写 cols");
 });
 
@@ -84,7 +86,7 @@ test("改注释：加、改、删注释行；并排不环绕；环绕不对齐",
   const [b2] = findBlocks(s1);
   const s3 = applyEdits(s1, [editMeta(b2, { wrap: "right", n: 2 })!]);
   assert.deepEqual(parseMeta(s3[1]), { wrap: "right", n: 2 }, "环绕时去掉对齐");
-  assert.equal(editMeta(findBlocks(L("![[a.png]]"))[0], { a: "left" }), null, "没变化返回 null");
+  assert.equal(editMeta(findBlocks(L("![[a.png]]"))[0], { a: undefined }), null, "没变化返回 null");
 });
 
 test("改注释：链接里的 |right 挪进注释", () => {

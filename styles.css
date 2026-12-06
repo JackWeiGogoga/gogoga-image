@@ -131,6 +131,8 @@
 .markdown-source-view.mod-cm6 .cm-content > .ggi-lp[contenteditable="false"], .markdown-source-view.mod-cm6 .cm-content > .ggi-lp { overflow: visible !important; }
 /* 后面的行是 position: relative，会盖在浮动的图上、点不到 */
 .ggi-lp.ggi-wrap-left > .ggi-figure, .ggi-lp.ggi-wrap-right > .ggi-figure { z-index: 1; }
+/* 环绕块注释下面 Linter 插的空行：收起来，旁边第一行字和图片顶齐（图片 #2）；光标在这一行时照常显示 */
+.markdown-source-view.mod-cm6 .cm-line.ggi-wrap-gap:not(.cm-active) { height: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; }
 
 /* 触屏：手柄和缝自己处理拖动（不让页面滚），按钮、手柄放大好点 */
 .ggi-handle, .ggi-gap { touch-action: none; }

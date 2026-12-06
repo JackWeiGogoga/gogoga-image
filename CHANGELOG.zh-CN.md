@@ -4,6 +4,15 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### 新增
+- 配合 gogoga 主题新加的「图片居中」开关：没设过对齐的图片块跟着居中；设过左、中、右的照旧，在居中的图片上点「靠左」也会真的留在左边。插入图片的窗口也按这个默认值打开。
+
+### 修复
+- 用 Linter 排版后，实时预览里环绕图片旁边的文字比图片顶低一行（[#2](https://github.com/JackWeiGogoga/gogoga-image/issues/2)）。Linter 在 `<!-- gogoga-image -->` 注释下面也插了一个空行，这一行占了一行高。现在实时预览里把这个空行收起来，和阅读视图一样齐，笔记内容不改；光标移到这一行时照常显示，还能在这里打字。
+- 在编辑器里改了图片块的排版（对齐、环绕、拼图）后，阅读视图有时还显示原来的样子，要重新打开笔记才变。现在排版一改，阅读视图就跟着重画。
+
 ## [0.8.0] - 2026-12-06
 
 ### 新增
@@ -117,7 +126,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...HEAD
+[0.9.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...0.9.0
 [0.8.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0

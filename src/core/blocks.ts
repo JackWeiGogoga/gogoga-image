@@ -214,7 +214,8 @@ export function parseMeta(text: string): Meta | null {
 /** 写注释：只写非默认的字段，顺序固定；没东西可写返回 null（注释行该删掉） */
 export function writeMeta(meta: Meta): string | null {
   const o: Record<string, unknown> = {};
-  if (meta.a && meta.a !== "left") o.a = meta.a;
+  // 左对齐也写：主题把默认对齐改成居中时（--ggi-default-align），明确选了左对齐的要记住。跟着默认走的 a 是 undefined
+  if (meta.a) o.a = meta.a;
   if (meta.wrap) o.wrap = meta.wrap;
   if (meta.wrap && meta.n) o.n = meta.n;
   if (meta.row && meta.row >= 2) {

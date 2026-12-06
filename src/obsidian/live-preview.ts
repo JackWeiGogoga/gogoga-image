@@ -156,6 +156,17 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
         const pad = pads.get(line.from) ?? 0;
         items.push({ from: line.from, to: line.from, deco: Decoration.line({ class: "ggi-wrap-end", attributes: pad > 0 ? { style: `padding-top:${pad}px` } : {} }) });
       }
+      // Linter 在注释下面插的空行（图片 #2 第二轮）：占一行高，旁边第一行字就比图片低一行（阅读视图里本来就齐）。
+      // 收起来（样式里，光标进到这一行时照常显示），不改笔记
+      const next: number[] = [];
+      for (let n = doc.lineAt(b.to).number + 1; n <= doc.lines; n++) {
+        const l = doc.line(n);
+        if (l.text.trim() !== "") {
+          for (const from of next) items.push({ from, to: from, deco: Decoration.line({ class: "ggi-wrap-gap" }) });
+          break;
+        }
+        next.push(l.from);
+      }
     }
   }
   items.sort((a, b) => a.from - b.from || (a.deco.startSide ?? 0) - (b.deco.startSide ?? 0));

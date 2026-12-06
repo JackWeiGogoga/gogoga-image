@@ -5,7 +5,8 @@ import { findBlocks, parseMeta } from "../../src/core/blocks";
 
 test("插一张：默认就是一行链接；对齐、环绕、题注跟一行注释", () => {
   assert.deepEqual(buildInsert(["![[a.png]]"], {}), ["![[a.png]]"]);
-  assert.deepEqual(buildInsert(["![[a.png]]"], { a: "left" }), ["![[a.png]]"]);
+  assert.deepEqual(buildInsert(["![[a.png]]"], { a: undefined }), ["![[a.png]]"]);
+  assert.deepEqual(buildInsert(["![[a.png]]"], { a: "left" }), ["![[a.png]]", '<!-- gogoga-image: {"a":"left"} -->'], "明确的左对齐（默认是居中时）要写");
   const c = buildInsert(["![[a.png]]"], { a: "center", cap: "图 1" });
   assert.equal(c.length, 2);
   assert.deepEqual(parseMeta(c[1]), { a: "center", cap: "图 1" });

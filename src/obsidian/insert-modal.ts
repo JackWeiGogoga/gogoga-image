@@ -10,10 +10,12 @@ import { t } from "../i18n";
 import { fmtSize, IMAGE_EXT } from "./cleanup";
 import { ImageGrid } from "./grid";
 import { knownSize } from "./tiles";
+import { defaultAlign } from "./render";
 
 export class InsertModal extends Modal {
   private picked: TFile[];
-  private a: Align = "left";
+  // 打开时按默认对齐（主题可以把默认改成居中）
+  private a: Align = defaultAlign(activeDocument.body);
   private wrap: Wrap | null = null;
   private cap = "";
   private grid: ImageGrid | null = null;
@@ -189,7 +191,9 @@ export class InsertModal extends Modal {
     const note = this.mv.file;
     if (!note) return void new Notice(t.libraryNoNote);
     const links = this.picked.map((f) => "!" + this.app.fileManager.generateMarkdownLink(f, note.path));
-    const lines = buildInsert(links, { a: this.wrap ? undefined : this.a, wrap: this.wrap ?? undefined, cap: this.cap });
+    // 选的就是默认对齐：不写，跟着默认走
+    const a = this.wrap || this.a === defaultAlign(activeDocument.body) ? undefined : this.a;
+    const lines = buildInsert(links, { a, wrap: this.wrap ?? undefined, cap: this.cap });
     insertLines(this.mv.editor, lines);
     this.close();
     // 从图片库插入时笔记可能在别的标签页后面（手机上一定是）：切过去，看得到插进去的图
