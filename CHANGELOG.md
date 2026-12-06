@@ -4,6 +4,15 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### Added
+- Each image in a row can have its own caption, shown under that image. With an image in a row selected, the toolbar's caption button edits that image's caption; **Row caption** in the right-click menu edits the caption under the whole row.
+
+### Fixed
+- Dragging two captioned images into a row lost the second image's caption. Both captions now stay, each under its own image, and splitting an image out of the row takes its caption with it. Also in reading view and PDF export.
+- With themes like Blue Topaz, clicking an image showed no toolbar, or you had to scroll inside the image block to find it. These themes make blocks in the editor scroll on their own, which clipped the toolbar above the image. Image blocks no longer scroll, so the toolbar shows as usual.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
@@ -87,7 +96,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...HEAD
+[0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...0.3.0

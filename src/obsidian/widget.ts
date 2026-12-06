@@ -609,6 +609,16 @@ export class WidgetHost {
       m.addItem((i) =>
         i
           .setSection("ggi-layout")
+          .setTitle(t.captionRow)
+          .setIcon("captions")
+          .onClick(() => {
+            const root = this.rootOf(view, p.from);
+            if (root) this.editCaption(view, root, p);
+          }),
+      );
+      m.addItem((i) =>
+        i
+          .setSection("ggi-layout")
           .setTitle(t.splitOut)
           .setIcon("ungroup")
           .onClick(() => {
@@ -779,11 +789,13 @@ export class WidgetHost {
       btn("pilcrow-left", t.wrapLeft, meta.wrap === "left", wrap("left"));
       btn("pilcrow-right", t.wrapRight, meta.wrap === "right", wrap("right"));
     }
+    const cur = view.state.field(this.b.selField)?.idx ?? 0;
     if (!p.block.list) {
       bar.createDiv({ cls: "ggi-tb-sep" });
-      btn("captions", t.caption, !!meta.cap, () => this.editCaption(view, root, p));
+      // 并排时改选中那张图自己的题注；整行题注在右键菜单里
+      if (row) btn("captions", t.captionCell, !!meta.caps?.[cur]?.trim(), () => this.editCaption(view, root, p, cur));
+      else btn("captions", t.caption, !!meta.cap, () => this.editCaption(view, root, p));
     }
-    const cur = view.state.field(this.b.selField)?.idx ?? 0;
     if (canEdit(imgFile(this.app, p.block.imgs[cur] ?? p.block.imgs[0], this.path(view)))) {
       btn("crop", t.editImage, false, () => this.edit(view, p, cur));
       btn("pencil-line", t.annotate, false, () => this.annotate(view, p, cur));
@@ -857,14 +869,23 @@ export class WidgetHost {
 
   lastSource: HTMLTextAreaElement | null = null;
 
-  /** 在题注的位置放一个输入框：回车保存，Esc 取消，点别处也保存 */
-  editCaption(view: EditorView, root: HTMLElement, p: BlockPos): void {
+  /** 在题注的位置放一个输入框：回车保存，Esc 取消，点别处也保存。cell 给了是并排里第几张图自己的题注 */
+  editCaption(view: EditorView, root: HTMLElement, p: BlockPos, cell?: number): void {
     const fig = root.querySelector<HTMLElement>(".ggi-figure");
     if (!fig || fig.querySelector(".ggi-cap-input")) return;
-    const cap = fig.querySelector<HTMLElement>(".ggi-cap");
+    const n = p.block.imgs.length;
+    const own = cell !== undefined && n > 1;
+    const caps = own ? (p.block.meta.caps?.length === n ? [...p.block.meta.caps] : p.block.imgs.map(() => "")) : [];
+    const cap = own ? fig.querySelector<HTMLElement>(`:scope > .ggi-caps > .ggi-cap[data-i="${cell}"]`) : fig.querySelector<HTMLElement>(":scope > .ggi-cap");
     cap?.addClass("is-hidden");
-    const input = fig.createEl("input", { cls: "ggi-cap-input", attr: { type: "text", placeholder: t.captionPlaceholder } });
-    input.value = p.block.meta.cap ?? "";
+    const input = fig.createEl("input", { cls: "ggi-cap-input", attr: { type: "text", placeholder: own ? t.captionCellPlaceholder(cell + 1) : t.captionPlaceholder } });
+    // 并排时每张的题注框放在题注那一行里、对着那张图
+    if (own && cap) {
+      cap.after(input);
+      input.style.setProperty("--ggi-grow", cap.style.getPropertyValue("--ggi-grow"));
+    }
+    const old = own ? caps[cell] : (p.block.meta.cap ?? "");
+    input.value = old;
     let done = false;
     const finish = (save: boolean): void => {
       if (done) return;
@@ -872,7 +893,12 @@ export class WidgetHost {
       const v = input.value.trim();
       input.remove();
       cap?.removeClass("is-hidden");
-      if (save && v !== (p.block.meta.cap ?? "")) this.setMeta(view, p, { cap: v || undefined });
+      if (save && v !== old.trim()) {
+        if (own) {
+          caps[cell] = v;
+          this.setMeta(view, p, { caps: caps.some((c) => c.trim()) ? caps : undefined });
+        } else this.setMeta(view, p, { cap: v || undefined });
+      }
       view.focus();
     };
     input.addEventListener("keydown", (e) => {

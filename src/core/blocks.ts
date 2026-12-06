@@ -26,8 +26,10 @@ export interface Meta {
   row?: number;
   /** 并排时各列宽度的比例；不写就按图片原比例等高排满 */
   cols?: number[];
-  /** 题注 */
+  /** 题注（并排时是整行的题注） */
   cap?: string;
+  /** 并排时每张图各自的题注（和 row 一样长，没有的是空字符串） */
+  caps?: string[];
   /** 深色主题下反色（黑字白底的截图、图表在深色下不刺眼） */
   inv?: boolean;
 }
@@ -163,6 +165,7 @@ export function parseMeta(text: string): Meta | null {
   if (row !== undefined) out.row = Math.round(row);
   if (Array.isArray(r.cols) && r.cols.length >= 2 && r.cols.every((c) => num(c, 0.01, 1000) !== undefined)) out.cols = r.cols as number[];
   if (typeof r.cap === "string" && r.cap.trim()) out.cap = r.cap;
+  if (Array.isArray(r.caps) && r.caps.length >= 2 && r.caps.every((c) => typeof c === "string") && r.caps.some((c) => c.trim())) out.caps = r.caps;
   if (r.inv === true || r.inv === 1) out.inv = true;
   return out;
 }
@@ -176,6 +179,7 @@ export function writeMeta(meta: Meta): string | null {
   if (meta.row && meta.row >= 2) {
     o.row = meta.row;
     if (meta.cols && meta.cols.length === meta.row) o.cols = meta.cols.map((c) => Math.round(c * 100) / 100);
+    if (meta.caps && meta.caps.length === meta.row && meta.caps.some((c) => c.trim())) o.caps = meta.caps.map((c) => c.trim());
   }
   if (meta.cap?.trim()) o.cap = meta.cap.trim();
   if (meta.inv) o.inv = 1;
@@ -247,9 +251,11 @@ export function findBlocks(lines: string[]): Block[] {
     if (got < 2) {
       delete meta.row;
       delete meta.cols;
+      delete meta.caps;
     } else {
       meta.row = got;
       if (meta.cols && meta.cols.length !== got) delete meta.cols;
+      if (meta.caps && meta.caps.length !== got) delete meta.caps;
     }
     // 并排的不环绕
     if (meta.row) {

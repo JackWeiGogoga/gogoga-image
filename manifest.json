@@ -1,7 +1,7 @@
 {
   "id": "gogoga-image",
   "name": "gogoga Image",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minAppVersion": "1.8.7",
   "description": "Image layout, editing and tidying for Markdown: align, wrap text, captions, side-by-side rows, crop, annotate, paste naming and compression, download web images, clean up unused images. Files stay plain Markdown images.",
   "author": "jackwei",

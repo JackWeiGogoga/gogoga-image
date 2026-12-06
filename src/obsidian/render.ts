@@ -88,9 +88,11 @@ function applyRow(row: HTMLElement, block: Block): void {
   // 格子宽 = 行宽 × grow / sum，格子高 = 行宽 / sum（等高）；图片 cover 铺满格子，
   // 第 i 张不放大 ⇔ 格子宽 ≤ 原图宽 且 格子高 ≤ 原图高（= 原图宽 / 宽高比 r）⇔ 行宽 ≤ 原图宽 × sum / max(grow, r)，取最小的
   let cap = Infinity;
+  const capCells = Array.from(row.parentElement?.querySelectorAll<HTMLElement>(":scope > .ggi-caps > .ggi-cap") ?? []);
   cells.forEach((c, i) => {
     const grow = cols ? (cols[i] / cs) * sum : r[i];
     c.style.setProperty("--ggi-grow", String(grow));
+    capCells[i]?.style.setProperty("--ggi-grow", String(grow));
     c.style.setProperty("--ggi-ar", String(grow));
     const nw = Number(c.dataset.nw) || 0;
     // 原图宽还不知道（没加载完、找不到的图）：不限
@@ -184,6 +186,11 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
       mo.observe(native, { childList: true, subtree: true });
     }
   });
+  // 并排时每张图自己的题注：在图下面一行，和图一样宽
+  if (row && meta.caps?.some((c) => c.trim())) {
+    const caps = fig.createDiv({ cls: "ggi-caps" });
+    block.imgs.forEach((_img, i) => caps.createDiv({ cls: "ggi-cap ggi-cell-cap", text: meta.caps?.[i] ?? "", attr: { "data-i": String(i) } }));
+  }
   if (row) applyRow(imgs, block);
   const cap = meta.cap ?? (captionAlt && !row && block.imgs[0].alt ? block.imgs[0].alt : "");
   if (cap) fig.createDiv({ cls: "ggi-cap", text: cap });

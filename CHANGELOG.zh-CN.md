@@ -4,6 +4,15 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### 新增
+- 并排的每张图可以有自己的题注，显示在那张图下面。选中并排里的一张图，工具条的题注按钮改的是这张图的题注；右键菜单的「整行题注」改整行下面的题注。
+
+### 修复
+- 两张带题注的图拖成并排后，第二张的题注丢了。现在两个题注都留着，各在各的图下面；从并排里拆出来时带上自己的题注。阅读视图、导出 PDF 里也一样。
+- 用 Blue Topaz 等主题时，点图片看不到工具条，或者要在图片块里滚动才看得到。这些主题让编辑器里的块自己滚动，图片上方的工具条被裁掉了；现在图片块不跟着滚动，工具条照常显示。
+
 ## [0.4.0] - 2026-12-06
 
 ### 新增
@@ -87,7 +96,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...HEAD
+[0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...0.3.0

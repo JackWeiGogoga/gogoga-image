@@ -12,20 +12,37 @@ function blockLines(lines: string[], b: Block): string[] {
   return lines.slice(b.start, lastLine(b) + 1);
 }
 
-/** 按图片行和注释写出一块；注释没东西就不写 */
+/** 按图片行和注释写出一块；注释没东西就不写。meta.caps 要和 imgLines 对齐（调用方维护） */
 function emit(imgLines: string[], meta: Meta): string[] {
   const m: Meta = { ...meta };
   if (imgLines.length >= 2) {
     m.row = imgLines.length;
     if (m.cols && m.cols.length !== imgLines.length) delete m.cols;
+    if (m.caps && (m.caps.length !== imgLines.length || !m.caps.some((c) => c.trim()))) delete m.caps;
     delete m.wrap;
     delete m.n;
   } else {
+    // 只剩一张：它自己的题注变成这一块的题注（整行题注也留着，接在后面）
+    const own = m.caps?.[0]?.trim();
+    if (own) m.cap = m.cap?.trim() ? `${own} · ${m.cap.trim()}` : own;
     delete m.row;
     delete m.cols;
+    delete m.caps;
   }
   const text = writeMeta(m);
   return text === null ? imgLines : [...imgLines, text];
+}
+
+/** 块里每张图自己的题注：并排看 caps，单图就是它的题注 */
+function capsOf(b: Block): string[] {
+  if (b.imgs.length === 1) return [b.meta.cap ?? ""];
+  return b.meta.caps && b.meta.caps.length === b.imgs.length ? [...b.meta.caps] : b.imgs.map(() => "");
+}
+
+/** 单独一张图（带上它自己的题注）的几行 */
+function single(raw: string, cap: string): string[] {
+  const m = cap.trim() ? writeMeta({ cap: cap.trim() }) : null;
+  return m ? [raw, m] : [raw];
 }
 
 function find(lines: string[], start: number): Block {
@@ -53,6 +70,7 @@ export function removeImg(lines: string[], start: number, idx: number): string[]
   imgLines.splice(idx, 1);
   const meta = { ...b.meta };
   if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
+  if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
   return replace(lines, b, emit(imgLines, meta));
 }
 
@@ -60,7 +78,8 @@ export type Side = "before" | "after";
 
 /**
  * 把 src 块里第 srcIdx 张图挪到 dst 块第 dstIdx 张的前面或后面（并排）。
- * dst 已经有 4 张返回 null。挪的那张原来的注释（单图的对齐、题注）不带过去；dst 的题注、对齐留着，列宽回到等高排满。
+ * dst 已经有 4 张返回 null。每张图的题注跟着图走（并排里存成 caps）；挪的那张的对齐、环绕不带过去，
+ * dst 的对齐、整行题注留着，列宽回到等高排满。
  */
 export function joinRow(lines: string[], srcStart: number, srcIdx: number, dstStart: number, dstIdx: number, side: Side): string[] | null {
   const src = find(lines, srcStart);
@@ -69,8 +88,13 @@ export function joinRow(lines: string[], srcStart: number, srcIdx: number, dstSt
   if (src === dst || src.start === dst.start) return moveInRow(lines, srcStart, srcIdx, dstIdx, side);
   if (dst.imgs.length >= MAX_ROW) return null;
   const imgLines = dst.imgs.map((i) => i.raw);
-  imgLines.splice(side === "before" ? dstIdx : dstIdx + 1, 0, moving);
-  const meta: Meta = { ...dst.meta };
+  const at = side === "before" ? dstIdx : dstIdx + 1;
+  imgLines.splice(at, 0, moving);
+  const caps = capsOf(dst);
+  caps.splice(at, 0, capsOf(src)[srcIdx] ?? "");
+  const meta: Meta = { ...dst.meta, caps };
+  // 单图的题注是这张图自己的，进了 caps；不再当整行题注
+  if (dst.imgs.length === 1) delete meta.cap;
   delete meta.cols;
   const dstNext = emit(imgLines, meta);
   // 先改后面的块，前面的行号不受影响
@@ -93,6 +117,7 @@ export function moveInRow(lines: string[], start: number, from: number, to: numb
   if (order.every((v, k) => v === k)) return null;
   const meta: Meta = { ...b.meta };
   if (meta.cols) meta.cols = order.map((k) => b.meta.cols![k]);
+  if (meta.caps) meta.caps = order.map((k) => b.meta.caps![k] ?? "");
   return replace(lines, b, emit(order.map((k) => b.imgs[k].raw), meta));
 }
 
@@ -105,9 +130,11 @@ export function splitOut(lines: string[], start: number, idx: number): string[] 
   imgLines.splice(idx, 1);
   const meta = { ...b.meta };
   if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
+  const own = capsOf(b)[idx];
+  if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
   const next = emit(imgLines, meta);
-  // 拆剩一张时，题注、对齐留给剩下那张
-  return replace(lines, b, [...next, moving]);
+  // 拆剩一张时，整行题注、对齐留给剩下那张；拆出来的带上它自己的题注
+  return replace(lines, b, [...next, ...single(moving, own)]);
 }
 
 /** 把块挪到第 line 行前面（拖到两段之间）；src 是并排里的一张时只挪那一张 */
@@ -115,7 +142,7 @@ export function moveTo(lines: string[], srcStart: number, srcIdx: number, line: 
   const src = find(lines, srcStart);
   const whole = src.imgs.length === 1;
   if (line >= src.start && line <= lastLine(src) + 1) return null;
-  const moving = whole ? blockLines(lines, src) : [src.imgs[srcIdx].raw];
+  const moving = whole ? blockLines(lines, src) : single(src.imgs[srcIdx].raw, capsOf(src)[srcIdx]);
   const removed = removeImg(lines, src.start, srcIdx);
   // 删掉的行在目标前面时，目标行号往前挪
   const shift = line > src.start ? lines.length - removed.length : 0;

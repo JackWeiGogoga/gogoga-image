@@ -115,6 +115,9 @@
 
 /* 编辑器给块部件加了 contain: paint !important：会裁掉块外面的工具条、把浮动的图关在块里（文字绕不过去） */
 .markdown-source-view.mod-cm6 .cm-content > .ggi-lp { contain: none !important; }
+/* 也不能自己滚动：有的主题（Blue Topaz）给编辑器里不可编辑的块加了 overflow: auto，图片上方的工具条被裁掉，点图片看着没反应（B站、群里反馈）。
+   和表格插件的 .ggt-lp 一样固定成 visible */
+.markdown-source-view.mod-cm6 .cm-content > .ggi-lp[contenteditable="false"], .markdown-source-view.mod-cm6 .cm-content > .ggi-lp { overflow: visible !important; }
 /* 后面的行是 position: relative，会盖在浮动的图上、点不到 */
 .ggi-lp.ggi-wrap-left > .ggi-figure, .ggi-lp.ggi-wrap-right > .ggi-figure { z-index: 1; }
 
@@ -351,3 +354,9 @@
 .ggi-ed-wrap.is-invalid .ggi-persp-svg polygon { stroke: var(--text-error); fill: rgba(255, 60, 60, 0.12); }
 .ggi-persp-h { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--background-primary); border: 2px solid var(--interactive-accent); box-sizing: border-box; cursor: grab; touch-action: none; }
 .is-phone .ggi-persp-h { width: 28px; height: 28px; margin: -14px 0 0 -14px; }
+
+/* 并排时每张图自己的题注（caps）：一行，各格和上面的图一样宽 */
+.ggi-caps { display: flex; gap: var(--ggi-gap); }
+.ggi-caps > .ggi-cap { flex: var(--ggi-grow, 1.5) 1 0; width: auto; min-width: 0; }
+.ggi-caps > .ggi-cap:empty { margin-top: 0; }
+.ggi-caps > input.ggi-cap-input { flex: var(--ggi-grow, 1.5) 1 0; width: auto; min-width: 0; }
