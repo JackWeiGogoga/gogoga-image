@@ -1,6 +1,6 @@
 /**
  * 缩略图网格（图片库、挑图插入共用）：只给屏幕上下一屏以内的行建元素，几千张图也不卡。
- * 条目可以夹分组标题；格子大小固定，列数随宽度变。
+ * 条目可以夹分组标题；列数按格子最小边长算，再把格子放大铺满一行。
  */
 
 import type { TFile } from "obsidian";
@@ -9,7 +9,7 @@ import { cachedTile, cancelTile, tile } from "./tiles";
 export type Entry = { kind: "head"; text: string; count: number } | { kind: "img"; file: TFile };
 
 export interface GridOpts {
-  /** 格子边长 */
+  /** 格子最小边长 */
   tile: number;
   selected: (f: TFile) => boolean;
   /** 多选时显示的序号（挑图插入：按点的先后排） */
@@ -21,7 +21,11 @@ export interface GridOpts {
   onClick: (f: TFile, e: MouseEvent) => void;
   onDblClick?: (f: TFile) => void;
   onContext?: (f: TFile, e: MouseEvent) => void;
+  /** 触屏长按（有它时触屏长按不再当右键） */
+  onLongPress?: (f: TFile) => void;
 }
+
+const HOLD_MS = 450;
 
 const GAP = 10;
 const LABEL = 38;
@@ -40,6 +44,11 @@ export class ImageGrid {
   private entries: Entry[] = [];
   private rows: Row[] = [];
   private cols = 1;
+  private size = 0;
+  /** 这次按下已经算长按了：接下来的 click 不算 */
+  private held = false;
+  /** 最近一次按下是不是触屏（长按后格子会重画，换了元素，所以记在这里） */
+  private touch = false;
   private shown = new Map<number, HTMLElement>();
   private ro: ResizeObserver;
   private raf = 0;
@@ -96,15 +105,17 @@ export class ImageGrid {
   private relayout(force = false): void {
     const w = this.el.clientWidth - 2 * GAP;
     const cols = Math.max(1, Math.floor((w + GAP) / (this.opts.tile + GAP)));
-    if (!force && cols === this.cols && this.rows.length) return this.schedule();
+    const size = Math.max(this.opts.tile, Math.floor((w - (cols - 1) * GAP) / cols));
+    if (!force && cols === this.cols && size === this.size && this.rows.length) return this.schedule();
     this.cols = cols;
+    this.size = size;
     const rows: Row[] = [];
     let top = GAP;
     let cur: TFile[] = [];
     const flush = (): void => {
       if (!cur.length) return;
-      rows.push({ top, h: this.opts.tile + LABEL, files: cur });
-      top += this.opts.tile + LABEL + GAP;
+      rows.push({ top, h: size + LABEL, files: cur });
+      top += size + LABEL + GAP;
       cur = [];
     };
     for (const e of this.entries) {
@@ -154,7 +165,7 @@ export class ImageGrid {
       row.createSpan({ cls: "ggi-grid-head-n", text: String(r.head.count) });
       return row;
     }
-    row.style.gridTemplateColumns = `repeat(${this.cols}, ${this.opts.tile}px)`;
+    row.style.gridTemplateColumns = `repeat(${this.cols}, ${this.size}px)`;
     for (const f of r.files ?? []) this.makeTile(row, f);
     return row;
   }
@@ -164,7 +175,7 @@ export class ImageGrid {
     const el = row.createDiv({ cls: "ggi-tile", attr: { "data-path": f.path, title: f.path } });
     el.toggleClass("is-selected", o.selected(f));
     const box = el.createDiv({ cls: "ggi-tile-img" });
-    box.style.height = `${o.tile}px`;
+    box.style.height = `${this.size}px`;
     const img = box.createEl("img", { attr: { alt: "", draggable: "false" } });
     const c = cachedTile(f);
     if (c) img.src = c.url;
@@ -184,12 +195,55 @@ export class ImageGrid {
     if (mark) el.createDiv({ cls: "ggi-tile-mark", text: mark });
     el.createDiv({ cls: "ggi-tile-name", text: f.name });
     const sub = el.createDiv({ cls: "ggi-tile-sub", text: o.sub?.(f) ?? "" });
-    el.addEventListener("click", (e) => o.onClick(f, e));
+    el.addEventListener("click", (e) => {
+      if (this.held) {
+        this.held = false;
+        return;
+      }
+      o.onClick(f, e);
+    });
     if (o.onDblClick) el.addEventListener("dblclick", () => o.onDblClick!(f));
-    if (o.onContext)
+    // 触屏长按：安卓会发 contextmenu，iOS 不发，自己计时；两边谁先到算谁
+    let timer = 0;
+    let x0 = 0;
+    let y0 = 0;
+    const stop = (): void => {
+      window.clearTimeout(timer);
+      timer = 0;
+    };
+    const hold = (): void => {
+      stop();
+      if (this.held) return;
+      this.held = true;
+      o.onLongPress!(f);
+    };
+    if (o.onLongPress) {
+      el.addEventListener("pointerdown", (e) => {
+        this.touch = e.pointerType === "touch" || e.pointerType === "pen";
+        this.held = false;
+        if (!this.touch) return;
+        x0 = e.clientX;
+        y0 = e.clientY;
+        timer = window.setTimeout(hold, HOLD_MS);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop();
+      });
+      el.addEventListener("pointerup", stop);
+      el.addEventListener("pointercancel", stop);
+      // 长按算过了：别让松手补发的鼠标事件、点击把刚弹出的菜单关掉
+      el.addEventListener("touchend", (e) => {
+        if (this.held && e.cancelable) e.preventDefault();
+      });
+    }
+    if (o.onContext || o.onLongPress)
       el.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        o.onContext!(f, e);
+        if (o.onLongPress && this.touch) {
+          if (!this.held) hold();
+          return;
+        }
+        o.onContext?.(f, e);
       });
   }
 }

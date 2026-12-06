@@ -219,23 +219,39 @@ export default class GogogaImage extends Plugin {
     }
     await ws.revealLeaf(leaf);
     const v = leaf.view instanceof LibraryView ? leaf.view : null;
+    v?.contentEl.focus({ preventScroll: true });
     if (v && filter) v.setFilter(filter);
     return v;
   }
 
   /** 批量处理：有开着的笔记默认处理这篇的图 */
   openBatch(): BatchModal {
-    const m = new BatchModal(this.app, this.convertOpts(), null, this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? this.markdownForInsert()?.file ?? null);
+    const m = new BatchModal(this.app, this.convertOpts(), null, this.noteForBatch());
     m.open();
     return m;
   }
 
-  /** 插入用的笔记：最近用过、还开着的 */
-  markdownForInsert(): MarkdownView | null {
+  /** 插入用的笔记：最近用过、还开着的；重启后没点开过的标签页还没加载（手机上常见），先加载 */
+  async markdownForInsert(): Promise<MarkdownView | null> {
     const v = this.lastMd;
     if (v?.file && v.leaf.view === v && v.containerEl.isConnected) return v;
-    const any = this.app.workspace.getLeavesOfType("markdown")[0]?.view;
-    return any instanceof MarkdownView && any.file ? any : null;
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.isDeferred) await leaf.loadIfDeferred();
+      if (leaf.view instanceof MarkdownView && leaf.view.file) return leaf.view;
+    }
+    return null;
+  }
+
+  /** 批量处理默认的「当前笔记」：不用加载标签页，看它开着哪篇就行 */
+  private noteForBatch(): TFile | null {
+    const v = this.app.workspace.getActiveViewOfType(MarkdownView) ?? (this.lastMd?.leaf.view === this.lastMd ? this.lastMd : null);
+    if (v?.file) return v.file;
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const p = leaf.getViewState().state?.file;
+      const f = typeof p === "string" ? this.app.vault.getAbstractFileByPath(p) : null;
+      if (f instanceof TFile) return f;
+    }
+    return null;
   }
 
   /** 有会冲突的图片插件就提示一次（不再提示的除外） */

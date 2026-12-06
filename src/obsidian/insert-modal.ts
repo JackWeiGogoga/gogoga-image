@@ -82,7 +82,8 @@ export class InsertModal extends Modal {
         },
       });
       this.grid.el.addClass("ggi-insert-grid");
-      window.setTimeout(() => search.focus(), 0);
+      // 手机上自动聚焦会弹出键盘盖住半屏
+      if (!Platform.isMobile) window.setTimeout(() => search.focus(), 0);
     }
     const opts = c.createDiv({ cls: "ggi-insert-opts" });
     const seg = <T extends string>(label: string, items: [T, string, string][], get: () => T, set: (v: T) => void): HTMLElement => {
@@ -147,7 +148,7 @@ export class InsertModal extends Modal {
         this.insert();
         return false;
       });
-      window.setTimeout(() => cap.focus(), 0);
+      if (!Platform.isMobile) window.setTimeout(() => cap.focus(), 0);
     }
     this.fill();
     this.sync();
@@ -191,7 +192,12 @@ export class InsertModal extends Modal {
     const lines = buildInsert(links, { a: this.wrap ? undefined : this.a, wrap: this.wrap ?? undefined, cap: this.cap });
     insertLines(this.mv.editor, lines);
     this.close();
-    this.mv.editor.focus();
+    // 从图片库插入时笔记可能在别的标签页后面（手机上一定是）：切过去，看得到插进去的图
+    void this.app.workspace.revealLeaf(this.mv.leaf).then(() => {
+      // 手机上聚焦编辑器会弹出键盘，挡住刚插进去的图
+      this.app.workspace.setActiveLeaf(this.mv.leaf, { focus: !Platform.isMobile });
+      if (!Platform.isMobile) this.mv.editor.focus();
+    });
   }
 }
 

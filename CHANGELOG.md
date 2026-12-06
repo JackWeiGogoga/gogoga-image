@@ -4,6 +4,21 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
+### Added
+- Select several images in the library on phones and tablets: long-press an image to start selecting, then tap to add or remove; clearing the selection ends it, and a long-press while selecting opens the menu.
+- Library tiles grow to fill each row instead of leaving a gap on the right.
+
+### Fixed
+- On phones, the library's search box was hidden under the title bar and the last row under the bottom navigation bar. The filters now sit on one scrollable line, and a one-line hint shows when nothing is selected.
+- Pressing Esc in the library (including Esc to close a context menu) switched to the note behind it.
+- With the viewer opened from the library, Esc cleared the selection instead of closing the viewer, and Delete asked to delete the image.
+- After restarting Obsidian, "Insert into note" said to open a note first when the note's tab had not been opened yet.
+- After inserting from the library you stayed in the library and could not see the result; it now switches to the note. On phones, the insert dialog and the note no longer pop up the keyboard.
+- The preview in the library's side panel needed a double-click to open the viewer; a single click (tap) now does.
+- In English, the default bulk-rename pattern was the Chinese `{原名}`; it is now `{name}`.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
@@ -61,7 +76,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...HEAD
+[0.3.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/JackWeiGogoga/gogoga-image/releases/tag/0.1.0

@@ -4,6 +4,21 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
+### 新增
+- 手机、平板上的图片库可以多选了：长按一张图进入多选，之后点一下加上或去掉，全部取消就退出；多选时再长按弹出菜单。
+- 图片库的格子放大铺满一整行，右边不再空一截。
+
+### 修复
+- 手机上图片库的搜索框被标题栏盖住、最后一行被底部导航栏挡住；筛选改成一行横着滑，没选图时底部有一行操作提示。
+- 在图片库里按 Esc（包括用 Esc 关右键菜单）会跳回后面那篇笔记。
+- 从图片库看大图时，Esc 关不掉大图（变成清空选中），按 Delete 会弹出删除确认。
+- Obsidian 重启后笔记标签页还没点开过时，「插入到笔记」提示先打开笔记。
+- 从图片库插入后停在图片库，看不到插进去的图；现在插完切到那篇笔记。手机上插入框打开、插完都不再弹出键盘。
+- 图片库右边的预览要双击才看大图，现在点一下就行。
+- 英文界面下批量改名的默认值是中文的 `{原名}`，现在是 `{name}`。
+
 ## [0.3.0] - 2026-12-06
 
 ### 新增
@@ -61,7 +76,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...HEAD
+[0.3.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/JackWeiGogoga/gogoga-image/releases/tag/0.1.0

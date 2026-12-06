@@ -27,7 +27,7 @@ export type Group = "none" | "folder" | "month" | "type";
 export interface LibraryHost {
   convertOpts(): ConvertOpts;
   /** 最近用过的笔记编辑器（插入到笔记用） */
-  lastMarkdown(): MarkdownView | null;
+  lastMarkdown(): Promise<MarkdownView | null>;
 }
 
 export interface Ref {
@@ -59,6 +59,8 @@ export function refsOf(app: ItemView["app"], f: TFile): Ref[] {
 }
 
 export class LibraryView extends ItemView {
+  /** 主区域里的标签页：Esc 时 Obsidian 不会把前台切回最近的笔记 */
+  navigation = true;
   q = "";
   folder = "";
   filter: Filter = "all";
@@ -68,6 +70,8 @@ export class LibraryView extends ItemView {
   private order: string[] = [];
   private anchor: string | null = null;
   private focus: string | null = null;
+  /** 触屏多选：长按进入，之后点一下是加 / 减 */
+  private picking = false;
   private list: TFile[] = [];
   private refs = new Map<string, number>();
   private unused: Set<string> | null = null;
@@ -100,8 +104,9 @@ export class LibraryView extends ItemView {
   }
 
   /** 测试用 */
-  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[] } {
+  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean } {
     return {
+      picking: this.picking,
       shown: this.list.map((f) => f.path),
       selected: [...this.selected],
       unused: this.unused ? [...this.unused].sort() : null,
@@ -114,20 +119,38 @@ export class LibraryView extends ItemView {
     const root = this.contentEl;
     root.empty();
     root.addClass("ggi-lib");
-    if (Platform.isPhone) root.addClass("is-phone");
+    // 焦点要在图片库里：否则关菜单（Esc）时 Obsidian 把焦点还给后面那篇笔记的编辑器，笔记就跑到前台
+    root.tabIndex = -1;
+    root.addEventListener("pointerdown", (e) => {
+      if (!(e.target as HTMLElement).closest("input, select, textarea, button, a")) root.focus({ preventScroll: true });
+    });
+    if (Platform.isPhone) {
+      root.addClass("is-phone");
+      // 手机上标题栏、底部导航栏浮在页面上：要让出的高度只在外面一层有
+      const sync = (): void => {
+        const cs = getComputedStyle(this.containerEl);
+        root.style.setProperty("--ggi-top", cs.getPropertyValue("--view-top-spacing").trim() || "0px");
+        root.style.setProperty("--ggi-bottom", cs.getPropertyValue("--view-bottom-spacing").trim() || "0px");
+      };
+      sync();
+      this.registerEvent(this.app.workspace.on("css-change", sync));
+      this.registerEvent(this.app.workspace.on("resize", sync));
+    }
     const bar = root.createDiv({ cls: "ggi-lib-bar" });
     this.searchEl = bar.createEl("input", { cls: "ggi-lib-search", attr: { type: "search", placeholder: t.librarySearch, spellcheck: "false" } });
     this.searchEl.addEventListener("input", () => {
       this.q = this.searchEl.value;
       this.rebuild();
     });
-    this.folderSel = bar.createEl("select", { cls: "dropdown ggi-lib-folder" });
+    // 手机上下拉框挤在一行里横着滑
+    const filters = bar.createDiv({ cls: "ggi-lib-filters" });
+    this.folderSel = filters.createEl("select", { cls: "dropdown ggi-lib-folder" });
     this.folderSel.addEventListener("change", () => {
       this.folder = this.folderSel.value;
       this.rebuild();
     });
     const sel = <T extends string>(cls: string, opts: Record<T, string>, get: () => T, set: (v: T) => void): HTMLSelectElement => {
-      const s = bar.createEl("select", { cls: `dropdown ${cls}` });
+      const s = filters.createEl("select", { cls: `dropdown ${cls}` });
       for (const [v, label] of Object.entries(opts) as [T, string][]) s.createEl("option", { value: v, text: label });
       s.value = get();
       s.addEventListener("change", () => {
@@ -144,7 +167,7 @@ export class LibraryView extends ItemView {
       (v) => (this.sort = v),
     );
     sel<Group>("ggi-lib-group", { none: t.groupNone, folder: t.groupFolder, month: t.groupMonth, type: t.groupType }, () => this.group, (v) => (this.group = v));
-    this.countEl = bar.createDiv({ cls: "ggi-lib-count" });
+    this.countEl = filters.createDiv({ cls: "ggi-lib-count" });
     this.banner = root.createDiv({ cls: "ggi-lib-banner" });
     this.banner.hide();
     const body = root.createDiv({ cls: "ggi-lib-body" });
@@ -157,7 +180,10 @@ export class LibraryView extends ItemView {
       },
       mark: (f) => (this.unused?.has(f.path) ? t.libraryUnusedMark : null),
       onClick: (f, e) => this.click(f, e),
-      onDblClick: (f) => this.view(f),
+      onDblClick: (f) => {
+        if (!this.picking) this.view(f);
+      },
+      onLongPress: (f) => this.longPress(f),
       onContext: (f, e) => {
         if (!this.selected.has(f.path)) this.click(f, new MouseEvent("click"));
         this.contextMenu(e);
@@ -166,19 +192,21 @@ export class LibraryView extends ItemView {
     this.detail = body.createDiv({ cls: "ggi-lib-detail" });
 
     this.scope = new Scope(this.app.scope);
+    // 看大图时快捷键都留给大图（Esc 关大图，别清掉选中、别删图）
+    const viewing = (): boolean => !!activeDocument.querySelector(".ggi-lightbox");
     this.scope.register(["Mod"], "a", (e) => {
-      if ((e.target as Node | null)?.instanceOf?.(HTMLInputElement)) return true;
+      if (viewing() || (e.target as Node | null)?.instanceOf?.(HTMLInputElement)) return true;
       this.selectPaths(this.list.map((f) => f.path));
       return false;
     });
     this.scope.register([], "Escape", () => {
-      if (!this.selected.size) return true;
+      if (viewing() || !this.selected.size) return true;
       this.selectPaths([]);
       return false;
     });
     for (const key of ["Delete", "Backspace"])
       this.scope.register([], key, (e) => {
-        if ((e.target as Node | null)?.instanceOf?.(HTMLInputElement) || !this.selected.size) return true;
+        if (viewing() || (e.target as Node | null)?.instanceOf?.(HTMLInputElement) || !this.selected.size) return true;
         this.trash(this.picked());
         return false;
       });
@@ -333,6 +361,7 @@ export class LibraryView extends ItemView {
 
   /** 测试用：直接选中 */
   selectPaths(paths: string[]): void {
+    if (!paths.length) this.setPicking(false);
     this.selected = new Set(paths);
     this.order = paths.slice();
     this.focus = paths.length ? paths[paths.length - 1] : null;
@@ -341,8 +370,31 @@ export class LibraryView extends ItemView {
     this.renderDetail();
   }
 
+  private setPicking(on: boolean): void {
+    this.picking = on;
+    this.contentEl.toggleClass("is-picking", on);
+  }
+
+  /** 触屏长按：没在多选就进入多选、加上这张；已经在多选就弹菜单 */
+  private longPress(f: TFile): void {
+    if (this.picking) {
+      if (!this.selected.has(f.path)) this.click(f, new MouseEvent("click"));
+      const r = this.contentEl.querySelector(`.ggi-tile[data-path="${CSS.escape(f.path)}"]`)?.getBoundingClientRect();
+      this.contextMenu(new MouseEvent("contextmenu", { clientX: r ? r.left + r.width / 2 : 0, clientY: r ? r.top + r.height / 2 : 0 }));
+      return;
+    }
+    this.setPicking(true);
+    if (!this.selected.has(f.path)) {
+      this.selected.add(f.path);
+      this.order.push(f.path);
+    }
+    this.focus = this.anchor = f.path;
+    this.grid.refresh();
+    this.renderDetail();
+  }
+
   private click(f: TFile, e: MouseEvent): void {
-    const multi = e.metaKey || e.ctrlKey;
+    const multi = e.metaKey || e.ctrlKey || this.picking;
     if (e.shiftKey && this.anchor) {
       const a = this.list.findIndex((x) => x.path === this.anchor);
       const b = this.list.indexOf(f);
@@ -365,6 +417,7 @@ export class LibraryView extends ItemView {
       this.anchor = f.path;
     }
     this.focus = this.selected.has(f.path) ? f.path : (this.order[this.order.length - 1] ?? null);
+    if (this.picking && !this.selected.size) this.setPicking(false);
     this.grid.refresh();
     this.renderDetail();
   }
@@ -386,7 +439,7 @@ export class LibraryView extends ItemView {
     const picked = this.picked();
     if (picked.length === 0) {
       d.addClass("is-empty");
-      d.createDiv({ cls: "ggi-lib-hint", text: t.libraryPickHint });
+      d.createDiv({ cls: "ggi-lib-hint", text: Platform.isMobile ? t.libraryPickHintTouch : t.libraryPickHint });
       return;
     }
     d.removeClass("is-empty");
@@ -395,7 +448,7 @@ export class LibraryView extends ItemView {
       const btn = (text: string, cls: string, run: () => void): void => {
         box.createEl("button", { cls, text, attr: { type: "button" } }).addEventListener("click", run);
       };
-      btn(t.libraryInsert, "mod-cta ggi-lib-insert", () => this.insert(files));
+      btn(t.libraryInsert, "mod-cta ggi-lib-insert", () => void this.insert(files));
       btn(files.length > 1 ? t.libraryRenameMany : t.libraryRename, "ggi-lib-rename", () => this.rename(files));
       btn(t.libraryMove, "ggi-lib-move", () => this.move(files));
       btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null).open());
@@ -416,7 +469,7 @@ export class LibraryView extends ItemView {
     const f = picked[0];
     const pv = d.createDiv({ cls: "ggi-lib-preview" });
     const im = pv.createEl("img", { attr: { src: this.srcOf(f), alt: "" } });
-    im.addEventListener("dblclick", () => this.view(f));
+    im.addEventListener("click", () => this.view(f));
     d.createDiv({ cls: "ggi-lib-name", text: f.name });
     const meta = d.createDiv({ cls: "ggi-lib-meta" });
     const dim = knownSize(f);
@@ -463,7 +516,7 @@ export class LibraryView extends ItemView {
     const files = this.picked();
     if (!files.length) return;
     const m = new Menu();
-    m.addItem((i) => i.setTitle(t.libraryInsert).setIcon("image-plus").onClick(() => this.insert(files)));
+    m.addItem((i) => i.setTitle(t.libraryInsert).setIcon("image-plus").onClick(() => void this.insert(files)));
     if (files.length === 1) m.addItem((i) => i.setTitle(t.view).setIcon("maximize-2").onClick(() => this.view(files[0])));
     m.addItem((i) => i.setTitle(files.length > 1 ? t.libraryRenameMany : t.libraryRename).setIcon("pencil").onClick(() => this.rename(files)));
     m.addItem((i) => i.setTitle(t.libraryMove).setIcon("folder-input").onClick(() => this.move(files)));
@@ -484,8 +537,8 @@ export class LibraryView extends ItemView {
   }
 
   /** 插入到最近用的笔记光标处 */
-  insert(files: TFile[]): void {
-    const mv = this.host.lastMarkdown();
+  async insert(files: TFile[]): Promise<void> {
+    const mv = await this.host.lastMarkdown();
     if (!mv?.file) return void new Notice(t.libraryNoNote);
     // 按点选的先后
     const sorted = [...files].sort((a, b) => this.order.indexOf(a.path) - this.order.indexOf(b.path));
@@ -524,7 +577,7 @@ export class LibraryView extends ItemView {
       return;
     }
     const sorted = [...files].sort((a, b) => this.order.indexOf(a.path) - this.order.indexOf(b.path));
-    new PromptModal(this.app, t.libraryRenameMany, "{原名}", t.libraryRenameDesc, async (tpl) => {
+    new PromptModal(this.app, t.libraryRenameMany, t.libraryRenameDefault, t.libraryRenameDesc, async (tpl) => {
       if (!tpl.trim()) return;
       let i = 0;
       let n = 0;
