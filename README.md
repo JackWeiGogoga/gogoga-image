@@ -30,6 +30,7 @@ Wherever a line holds exactly one image (`![[image.png]]` or `![](image.png)`), 
 - **Caption**: the caption button lets you type under the image; Enter to finish, Esc to cancel.
 - **Width**: drag the handles on either side of a selected image. The width is written as Obsidian's own `|300`; centered images grow on both sides.
 - **Side by side**: write several images next to each other on one line (`![[a.png]]![[b.png]]`), or drag an image to the left or right of another to put them in a row (up to 4; when a row is full the marker turns red and the drop is refused). Images in a row share one height and fill the line. Drag the gap between two images to change their widths, and double-click the gap (or click "Reset column widths" in the toolbar) to reset. Drag within a row to reorder; drag between two paragraphs to take an image out of the row and move it there.
+- **Multi-row grids**: one image block can hold several rows, each filling the width and all the same width. Drag an image to the top or bottom edge of a row to give it a row of its own. In the right-click menu, **Arrange as grid: N per row** splits a block into rows, **Put in one row** joins them back, and **Join with images below** pulls in the next image block. Inserting or pasting more than 4 images at once makes one grid (up to 40 per block).
 - **Delete, copy**: Backspace / Delete removes the selected image (only that one in a row); ⌘C / ⌘X copy or cut it together with its layout, and pasting elsewhere keeps the layout. Backspace at the start of the line after an image, or Delete at the end of the line before it, first selects the image instead of joining it with the text.
 - **Undo**: each layout change is one step; ⌘Z undoes it.
 - **Right-click menu** (also under "More" in the toolbar): view, copy image, show source, copy Markdown, open in new tab, open in default app, show in folder, take out of row, delete. Double-click an image to view it large.
@@ -42,7 +43,7 @@ Wherever a line holds exactly one image (`![[image.png]]` or `![](image.png)`), 
 - **Batch process**: the command "Batch process images" (or the button in settings or the image library) converts, recompresses or shrinks the images in the current note, a folder, the whole vault or the ones selected in the library. When an extension changes, links in notes and canvases follow and the original goes to the trash; annotated images, GIF and SVG are left alone.
 - **Image library**: the command "Open image library" (or the ribbon icon). Every image in the vault on one page: a thumbnail grid that stays smooth in large vaults, search by name, filter by folder, sort and group by time, size, name or usage; pick "This note" in the folder dropdown (or run "Show images in this note") to see only the images the current note uses, in order; the side panel lists the notes that use an image and jumps to them; rename one or many, move to a folder (links follow), move to the trash, batch process, insert into a note.
 - **Clean up unused images**: the command "Clean up unused images" opens the image library filtered to unused images; pick the ones to move to the trash (per Obsidian's deletion setting). To avoid mistakes, an image whose file name appears anywhere in a note's text (HTML, other plugins' formats) and the original of an annotated image count as used.
-- **Insert from the library**: the command "Insert image from library". Pick images from thumbnails, choose alignment, wrap and caption first, then insert; several images become a row in the order you picked them (up to 4 per row).
+- **Insert from the library**: the command "Insert image from library". Pick images from thumbnails, choose alignment, wrap and caption first, then insert; several images become a row in the order you picked them (more than 4 become a multi-row grid).
 - **Small tools in the right-click menu**: "Resize original" (shrink only, ⌘Z in the note switches back), "Straighten perspective" (for slides and whiteboards photographed at an angle), "Copy as Base64", "Invert colors in dark theme" (white-background screenshots stop glaring). ⌘/Ctrl + scroll wheel over a single image changes its width.
 - **Large image thumbnails**: in Live Preview, large images far from the screen show a thumbnail first and switch to the original as you scroll near, so long notes stay smooth. Thumbnails live in the plugin's own `cache` folder, never in your notes or attachments; stale ones are removed at the next start.
 - **On phones**: tap an image to select it. Toolbar buttons and handles are larger; drag a handle to resize and drag a gap to change column widths. Swiping over an image scrolls the page and never moves the image. The edit and annotate windows fill the screen so you can crop and draw with a finger.
@@ -57,10 +58,17 @@ Wherever a line holds exactly one image (`![[image.png]]` or `![](image.png)`), 
 ![[two.png]]
 ![[three.png]]
 <!-- gogoga-image: {"row":3,"cols":[2,1,1]} -->
+
+![[one.png]]
+![[two.png]]
+![[three.png]]
+![[four.png]]
+![[five.png]]
+<!-- gogoga-image: {"row":5,"rows":[2,3]} -->
 ```
 
 - Image links are unchanged; width uses Obsidian's own `|300`.
-- The comment line right below the images holds the layout: `a` alignment, `wrap` text wrap (`left` / `right`), `n` paragraphs to wrap, `row` images in the row, `cols` width ratios, `cap` caption. Images with the default layout (left-aligned, no caption) get no comment.
+- The comment line right below the images holds the layout: `a` alignment, `wrap` text wrap (`left` / `right`), `n` paragraphs to wrap, `row` images in the block, `rows` images per row in a multi-row grid (like `[2,3]`), `cols` width ratios, `cap` caption. Images with the default layout (left-aligned, no caption) get no comment.
 - Without the plugin: Reading view hides the comment and shows the images one by one; Live Preview shows the comment line as text (Obsidian hides HTML comments only in Reading view).
 
 ## Settings

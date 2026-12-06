@@ -24,7 +24,7 @@ test("注释：读、写、转义、坏了当没有", () => {
   assert.deepEqual(parseMeta('<!-- gogoga-image: {"a":"center","cap":"图 1"} -->'), { a: "center", cap: "图 1" });
   assert.equal(parseMeta("<!-- gogoga-image: {坏的} -->"), null);
   assert.equal(parseMeta("<!-- 别的注释 -->"), null);
-  assert.deepEqual(parseMeta('<!-- gogoga-image: {"a":"up","row":9,"cols":[1],"x":1} -->'), {}, "不合法的值丢掉");
+  assert.deepEqual(parseMeta('<!-- gogoga-image: {"a":"up","row":99,"cols":[1],"x":1} -->'), {}, "不合法的值丢掉");
   const w = writeMeta({ cap: "a --> b" })!;
   assert.ok(!w.slice(0, -3).includes("-->"), w);
   assert.deepEqual(parseMeta(w), { cap: "a --> b" });

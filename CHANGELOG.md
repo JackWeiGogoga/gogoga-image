@@ -4,6 +4,12 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+### Added
+- Click between two images to add an empty line there (user feedback). When two images sit on back-to-back lines with no empty line between them, there was nowhere to click to type between them. Now an insertion line shows when you move the mouse over the gap between them, and a click adds an empty line there with the cursor on it. The same works above an image on the first line of a note. ⌘Z removes the line again.
+- Multi-row grids (user feedback). One image block can now hold several rows. Each row fills the width and all rows are the same width, with no cropping. Drag an image to the top or bottom edge of a row to put it on a row of its own, or between two images in another row to add it to that row (up to 4 per row, 40 per block). In the right-click menu, **Arrange as grid: N per row** splits a block into rows, **Put in one row** joins them back, and **Join with images below** pulls in the next image block when only empty lines separate them. Inserting, pasting or dropping more than 4 images at once now makes one grid instead of several blocks. Each image's caption shows under its own row. Also in reading view and PDF export. Without the plugin, the images still show one by one.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
@@ -96,7 +102,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...HEAD
+[0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...0.3.1

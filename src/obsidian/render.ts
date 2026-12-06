@@ -1,11 +1,12 @@
 /**
  * 把一个图片块画成 DOM：实时预览、阅读视图共用。
  * 并排等高靠 CSS：每格 flex-grow 是宽高比（拖过列宽时是列宽比例），格子按 aspect-ratio 定高，图片 cover。
+ * 多行拼图：每行一个 .ggi-imgs，都和整块一样宽，各行各自等高；整块最宽取各行上限里最小的（每张都不放大）。
  * 宽高比要等图片读出来才知道：先按 3:2 排，读到后改变量；读过的记在内存里，重画时不跳。
  */
 
 import { type App, TFile } from "obsidian";
-import type { Block, Img } from "../core/blocks";
+import { type Block, type Img, rowsOf } from "../core/blocks";
 import { attachThumb } from "./thumbs";
 
 const ratios = new Map<string, number>();
@@ -77,30 +78,33 @@ function ratioKey(src: string): string {
   return src.replace(/\?\d+$/, "");
 }
 
-/** 并排时各格的 flex-grow 和格子宽高比 */
+/** 并排时各格的 flex-grow 和格子宽高比（拼图时每行各算各的；cols 是整块每张一个，取这一行的那几个） */
 function applyRow(row: HTMLElement, block: Block): void {
   const cells = Array.from(row.querySelectorAll<HTMLElement>(":scope > .ggi-cell"));
   const r = cells.map((c) => Number(c.dataset.ratio) || 1.5);
   const sum = r.reduce((a, b) => a + b, 0);
-  const cols = block.meta.cols && block.meta.cols.length === cells.length ? block.meta.cols : null;
+  const all = block.meta.cols && block.meta.cols.length === block.imgs.length ? block.meta.cols : null;
+  const cols = all ? cells.map((c) => all[Number(c.dataset.i) || 0]) : null;
   const cs = cols ? cols.reduce((a, b) => a + b, 0) : 0;
   // 整行最宽多少：每张图都不放大到超过原图（小截图并排会被拉满整行、糊掉，issue #1）。
   // 格子宽 = 行宽 × grow / sum，格子高 = 行宽 / sum（等高）；图片 cover 铺满格子，
   // 第 i 张不放大 ⇔ 格子宽 ≤ 原图宽 且 格子高 ≤ 原图高（= 原图宽 / 宽高比 r）⇔ 行宽 ≤ 原图宽 × sum / max(grow, r)，取最小的
   let cap = Infinity;
-  const capCells = Array.from(row.parentElement?.querySelectorAll<HTMLElement>(":scope > .ggi-caps > .ggi-cap") ?? []);
+  const fig = row.parentElement;
   cells.forEach((c, i) => {
     const grow = cols ? (cols[i] / cs) * sum : r[i];
     c.style.setProperty("--ggi-grow", String(grow));
-    capCells[i]?.style.setProperty("--ggi-grow", String(grow));
+    fig?.querySelector<HTMLElement>(`:scope > .ggi-caps > .ggi-cap[data-i="${c.dataset.i}"]`)?.style.setProperty("--ggi-grow", String(grow));
     c.style.setProperty("--ggi-ar", String(grow));
     const nw = Number(c.dataset.nw) || 0;
     // 原图宽还不知道（没加载完、找不到的图）：不限
     cap = nw > 0 && grow > 0 ? Math.min(cap, (nw * sum) / Math.max(grow, r[i])) : NaN;
   });
-  const fig = row.parentElement;
   if (!fig) return;
-  if (Number.isFinite(cap) && cap > 0) fig.style.setProperty("--ggi-row-max", `${Math.floor(cap) + (cells.length - 1) * 6}px`);
+  row.dataset.max = Number.isFinite(cap) && cap > 0 ? String(Math.floor(cap) + (cells.length - 1) * 6) : "";
+  // 整块一样宽：取各行里最小的上限；有一行还不知道就先不限
+  const maxes = Array.from(fig.querySelectorAll<HTMLElement>(":scope > .ggi-imgs")).map((x) => Number(x.dataset.max) || 0);
+  if (maxes.every((m) => m > 0)) fig.style.setProperty("--ggi-row-max", `${Math.min(...maxes)}px`);
   else fig.style.removeProperty("--ggi-row-max");
 }
 
@@ -115,8 +119,31 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
   root.toggleClass("ggi-wrap-right", meta.wrap === "right");
   root.toggleClass("ggi-inv", !!meta.inv);
   const fig = root.createDiv({ cls: "ggi-figure" });
-  const imgs = fig.createDiv({ cls: "ggi-imgs" });
+  const rows = row ? rowsOf(meta, block.imgs.length) : [1];
+  root.toggleClass("ggi-grid", rows.length > 1);
+  // 每行一个 .ggi-imgs；每张图自己的题注在它那一行下面（和图一样宽）
+  const hasCaps = row && !!meta.caps?.some((c) => c.trim());
+  const rowEls: HTMLElement[] = [];
+  let k = 0;
+  rows.forEach((n, r) => {
+    const el = fig.createDiv({ cls: "ggi-imgs", attr: { "data-r": String(r) } });
+    rowEls.push(el);
+    if (hasCaps) {
+      const caps = fig.createDiv({ cls: "ggi-caps" });
+      for (let i = k; i < k + n; i++) caps.createDiv({ cls: "ggi-cap ggi-cell-cap", text: meta.caps?.[i] ?? "", attr: { "data-i": String(i) } });
+    }
+    k += n;
+  });
+  const rowOf = (i: number): HTMLElement => {
+    let first = 0;
+    for (let r = 0; r < rows.length; r++) {
+      if (i < first + rows[r]) return rowEls[r];
+      first += rows[r];
+    }
+    return rowEls[rowEls.length - 1];
+  };
   block.imgs.forEach((img, i) => {
+    const imgs = rowOf(i);
     const cell = imgs.createDiv({ cls: "ggi-cell", attr: { "data-i": String(i) } });
     if (!row && img.width) {
       cell.addClass("has-w");
@@ -186,12 +213,7 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
       mo.observe(native, { childList: true, subtree: true });
     }
   });
-  // 并排时每张图自己的题注：在图下面一行，和图一样宽
-  if (row && meta.caps?.some((c) => c.trim())) {
-    const caps = fig.createDiv({ cls: "ggi-caps" });
-    block.imgs.forEach((_img, i) => caps.createDiv({ cls: "ggi-cap ggi-cell-cap", text: meta.caps?.[i] ?? "", attr: { "data-i": String(i) } }));
-  }
-  if (row) applyRow(imgs, block);
+  if (row) rowEls.forEach((el) => applyRow(el, block));
   const cap = meta.cap ?? (captionAlt && !row && block.imgs[0].alt ? block.imgs[0].alt : "");
   if (cap) fig.createDiv({ cls: "ggi-cap", text: cap });
 }

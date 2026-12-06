@@ -1,11 +1,11 @@
 /**
- * 图片块的结构改动：并排、拆出、换位、删除。都返回改完的整篇行，适配层再算出最小改动写进编辑器。
+ * 图片块的结构改动：并排、多行拼图、拆出、换位、删除。都返回改完的整篇行，适配层再算出最小改动写进编辑器。
  * 行号都按改之前的笔记算；块用 findBlocks 重新找，调用方传的是同一份行。
  */
 
-import { type Block, findBlocks, lastLine, type Meta, writeMeta } from "./blocks";
+import { type Block, chunkRows, findBlocks, lastLine, MAX_GRID, type Meta, ROW_MAX, rowOfImg, rowsOf, validRows, writeMeta } from "./blocks";
 
-export const MAX_ROW = 4;
+export const MAX_ROW = ROW_MAX;
 
 /** 块的全部源码行（图片行 + 注释行） */
 function blockLines(lines: string[], b: Block): string[] {
@@ -17,6 +17,11 @@ function emit(imgLines: string[], meta: Meta): string[] {
   const m: Meta = { ...meta };
   if (imgLines.length >= 2) {
     m.row = imgLines.length;
+    if (m.rows) m.rows = m.rows.filter((r) => r > 0);
+    if (!validRows(m.rows, imgLines.length)) {
+      delete m.rows;
+      if (imgLines.length > ROW_MAX) m.rows = chunkRows(imgLines.length);
+    }
     if (m.cols && m.cols.length !== imgLines.length) delete m.cols;
     if (m.caps && (m.caps.length !== imgLines.length || !m.caps.some((c) => c.trim()))) delete m.caps;
     delete m.wrap;
@@ -26,6 +31,7 @@ function emit(imgLines: string[], meta: Meta): string[] {
     const own = m.caps?.[0]?.trim();
     if (own) m.cap = m.cap?.trim() ? `${own} · ${m.cap.trim()}` : own;
     delete m.row;
+    delete m.rows;
     delete m.cols;
     delete m.caps;
   }
@@ -68,10 +74,17 @@ export function removeImg(lines: string[], start: number, idx: number): string[]
   }
   const imgLines = b.imgs.map((i) => i.raw);
   imgLines.splice(idx, 1);
-  const meta = { ...b.meta };
+  const meta = { ...b.meta, rows: rowsLess(b, idx) };
   if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
   if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
   return replace(lines, b, emit(imgLines, meta));
+}
+
+/** 去掉第 idx 张以后每行几张（那一行空了就没了） */
+function rowsLess(b: Block, idx: number): number[] {
+  const rows = rowsOf(b.meta, b.imgs.length);
+  rows[rowOfImg(rows, idx).r]--;
+  return rows.filter((r) => r > 0);
 }
 
 export type Side = "before" | "after";
@@ -86,13 +99,16 @@ export function joinRow(lines: string[], srcStart: number, srcIdx: number, dstSt
   const dst = find(lines, dstStart);
   const moving = src.imgs[srcIdx].raw;
   if (src === dst || src.start === dst.start) return moveInRow(lines, srcStart, srcIdx, dstIdx, side);
-  if (dst.imgs.length >= MAX_ROW) return null;
+  const rows = rowsOf(dst.meta, dst.imgs.length);
+  const { r } = rowOfImg(rows, dstIdx);
+  if (rows[r] >= MAX_ROW || dst.imgs.length >= MAX_GRID) return null;
+  rows[r]++;
   const imgLines = dst.imgs.map((i) => i.raw);
   const at = side === "before" ? dstIdx : dstIdx + 1;
   imgLines.splice(at, 0, moving);
   const caps = capsOf(dst);
   caps.splice(at, 0, capsOf(src)[srcIdx] ?? "");
-  const meta: Meta = { ...dst.meta, caps };
+  const meta: Meta = { ...dst.meta, caps, rows };
   // 单图的题注是这张图自己的，进了 caps；不再当整行题注
   if (dst.imgs.length === 1) delete meta.cap;
   delete meta.cols;
@@ -106,17 +122,28 @@ export function joinRow(lines: string[], srcStart: number, srcIdx: number, dstSt
   return removeImg(replaced, src.start, srcIdx);
 }
 
-/** 同一行里换位：第 from 张挪到第 to 张的前面或后面；列宽跟着图走 */
+/**
+ * 同一块里换位：第 from 张挪到第 to 张的前面或后面；同一行里列宽跟着图走。
+ * 拼图里挪到别的一行：进那一行（那一行满了返回 null），列宽回到等高排满
+ */
 export function moveInRow(lines: string[], start: number, from: number, to: number, side: Side): string[] | null {
   const b = find(lines, start);
+  const rows = rowsOf(b.meta, b.imgs.length);
+  const rf = rowOfImg(rows, from).r;
+  const rt = rowOfImg(rows, to).r;
+  if (rf !== rt) {
+    if (rows[rt] >= MAX_ROW) return null;
+    rows[rf]--;
+    rows[rt]++;
+  }
   const order = b.imgs.map((_i, k) => k);
   const [moved] = order.splice(from, 1);
   let at = order.indexOf(to);
   if (at < 0) at = order.length;
   order.splice(side === "before" ? at : at + 1, 0, moved);
-  if (order.every((v, k) => v === k)) return null;
-  const meta: Meta = { ...b.meta };
-  if (meta.cols) meta.cols = order.map((k) => b.meta.cols![k]);
+  if (rf === rt && order.every((v, k) => v === k)) return null;
+  const meta: Meta = { ...b.meta, rows };
+  if (meta.cols) meta.cols = rf === rt ? order.map((k) => b.meta.cols![k]) : undefined;
   if (meta.caps) meta.caps = order.map((k) => b.meta.caps![k] ?? "");
   return replace(lines, b, emit(order.map((k) => b.imgs[k].raw), meta));
 }
@@ -128,13 +155,87 @@ export function splitOut(lines: string[], start: number, idx: number): string[] 
   const moving = b.imgs[idx].raw;
   const imgLines = b.imgs.map((i) => i.raw);
   imgLines.splice(idx, 1);
-  const meta = { ...b.meta };
+  const meta = { ...b.meta, rows: rowsLess(b, idx) };
   if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
   const own = capsOf(b)[idx];
   if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
   const next = emit(imgLines, meta);
   // 拆剩一张时，整行题注、对齐留给剩下那张；拆出来的带上它自己的题注
   return replace(lines, b, [...next, ...single(moving, own)]);
+}
+
+export type Where = "above" | "below";
+
+/**
+ * 多行拼图：把 src 块里第 srcIdx 张拖到 dst 块第 r 行的上面或下面，自己单独成一行。
+ * 同一块里挪也行（从别的行拿出来）；原地不动返回 null。列宽回到等高排满
+ */
+export function newRow(lines: string[], srcStart: number, srcIdx: number, dstStart: number, r: number, where: Where): string[] | null {
+  const src = find(lines, srcStart);
+  const dst = find(lines, dstStart);
+  const caps = capsOf(dst);
+  const items = dst.imgs.map((im, k) => ({ raw: im.raw, cap: caps[k] ?? "" }));
+  const rows = rowsOf(dst.meta, dst.imgs.length);
+  const groups = rows.map((n, k) => items.slice(rows.slice(0, k).reduce((a, x) => a + x, 0), rows.slice(0, k).reduce((a, x) => a + x, 0) + n));
+  let at = where === "above" ? r : r + 1;
+  const same = src.start === dst.start;
+  let moving: { raw: string; cap: string };
+  if (same) {
+    const { r: rf, first } = rowOfImg(rows, srcIdx);
+    // 本来就单独一行、放回自己上面或下面：不动
+    if (groups[rf].length === 1 && (at === rf || at === rf + 1)) return null;
+    [moving] = groups[rf].splice(srcIdx - first, 1);
+    if (groups[rf].length === 0) {
+      groups.splice(rf, 1);
+      if (rf < at) at--;
+    }
+  } else {
+    if (dst.imgs.length >= MAX_GRID) return null;
+    moving = { raw: src.imgs[srcIdx].raw, cap: capsOf(src)[srcIdx] ?? "" };
+  }
+  groups.splice(at, 0, [moving]);
+  const flat = groups.flat();
+  const meta: Meta = { ...dst.meta, rows: groups.map((g) => g.length), caps: flat.map((x) => x.cap), cols: undefined };
+  if (dst.imgs.length === 1) delete meta.cap;
+  const dstNext = emit(flat.map((x) => x.raw), meta);
+  if (same) return replace(lines, dst, dstNext);
+  if (src.start > dst.start) return replace(removeImg(lines, src.start, srcIdx), dst, dstNext);
+  return removeImg(replace(lines, dst, dstNext), src.start, srcIdx);
+}
+
+/** 排成拼图：每行 per 张（per 不小于张数就是排成一行）；列宽回到等高排满 */
+export function arrange(lines: string[], start: number, per: number): string[] | null {
+  const b = find(lines, start);
+  const n = b.imgs.length;
+  if (n < 2) return null;
+  const rows = per >= n ? [n] : chunkRows(n, per);
+  const now = rowsOf(b.meta, n);
+  if (rows.length === now.length && rows.every((x, k) => x === now[k])) return null;
+  return replace(lines, b, emit(b.imgs.map((i) => i.raw), { ...b.meta, rows, cols: undefined }));
+}
+
+/** 这块下面隔着空行（或紧挨着）的下一块图片：能合成拼图的才返回（不是列表图、不环绕） */
+export function nextMergeable(lines: string[], start: number): Block | null {
+  const blocks = findBlocks(lines);
+  const k = blocks.findIndex((x) => x.start === start);
+  const a = blocks[k];
+  const b = blocks[k + 1];
+  if (!a || !b || a.list || b.list || a.meta.wrap || b.meta.wrap) return null;
+  for (let i = lastLine(a) + 1; i < b.start; i++) if (lines[i].trim() !== "") return null;
+  if (a.imgs.length + b.imgs.length > MAX_GRID) return null;
+  return b;
+}
+
+/** 和下面的图片合成一块拼图：各自原来的行照旧（单图自己一行），中间的空行去掉；整块题注接起来 */
+export function mergeNext(lines: string[], start: number): string[] | null {
+  const a = find(lines, start);
+  const b = nextMergeable(lines, start);
+  if (!b) return null;
+  const whole = (x: Block) => (x.imgs.length > 1 ? x.meta.cap?.trim() ?? "" : "");
+  const cap = [whole(a), whole(b)].filter((c) => c).join(" · ");
+  const meta: Meta = { ...a.meta, rows: [...rowsOf(a.meta, a.imgs.length), ...rowsOf(b.meta, b.imgs.length)], caps: [...capsOf(a), ...capsOf(b)], cols: undefined, cap: cap || undefined };
+  const next = emit([...a.imgs, ...b.imgs].map((i) => i.raw), meta);
+  return [...lines.slice(0, a.start), ...next, ...lines.slice(lastLine(b) + 1)];
 }
 
 /** 把块挪到第 line 行前面（拖到两段之间）；src 是并排里的一张时只挪那一张 */

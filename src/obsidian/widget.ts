@@ -8,7 +8,8 @@ import type { EditorView } from "@codemirror/view";
 import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, setTooltip, type TFile } from "obsidian";
 import { type Align, editMeta, applyEdits, findBlocks, toExpanded, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
 import { type Gallery, openImageViewer } from "../core/image-viewer";
-import { joinRow, MAX_ROW, moveTo, removeImg, type Side, splitOut } from "../core/ops";
+import { arrange, joinRow, MAX_ROW, mergeNext, moveTo, newRow, nextMergeable, removeImg, type Side, splitOut, type Where } from "../core/ops";
+import { MAX_GRID, rowOfImg, rowsOf } from "../core/blocks";
 import { t } from "../i18n";
 import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
 import { imgFile, imgSrc } from "./render";
@@ -275,6 +276,21 @@ export class WidgetHost {
     return c ? Number(c.dataset.i) || 0 : 0;
   }
 
+  /**
+   * 两块图片挨着（中间没有空行）时，点它们之间的缝：在下面这块前面插入一个空行，光标放进去（B 站反馈，像飞书）。
+   * 图片在笔记第一行时，点它上沿也一样。缝只在这两种时候显示（styles.css），这里再按原文确认一次
+   */
+  private insertAbove(view: EditorView, root: HTMLElement, p: BlockPos, e: PointerEvent): void {
+    e.preventDefault();
+    const doc = view.state.doc;
+    const line = doc.lineAt(p.from);
+    if (line.from !== p.from) return;
+    const above = line.number > 1 ? doc.line(line.number - 1) : null;
+    if (above && (!root.previousElementSibling?.classList.contains("ggi-block") || above.text.trim() === "")) return;
+    view.dispatch({ changes: { from: p.from, insert: "\n" }, selection: { anchor: p.from }, userEvent: "input.image", scrollIntoView: false });
+    view.focus();
+  }
+
   private onDown(view: EditorView, root: HTMLElement, e: PointerEvent): void {
     const target = e.target as HTMLElement;
     if (target.closest(".ggi-toolbar, .ggi-cap-input, .ggi-src")) return;
@@ -283,6 +299,7 @@ export class WidgetHost {
     if (!p) return;
     if (target.closest(".ggi-handle")) return this.resize(view, root, p, target.closest<HTMLElement>(".ggi-handle")!, e);
     if (target.closest(".ggi-gap")) return this.dragGap(view, root, p, target.closest<HTMLElement>(".ggi-gap")!, e);
+    if (target.closest(".ggi-insert")) return this.insertAbove(view, root, p, e);
     // 点在浮动图片旁边的空白（环绕时部件高度是 0，点不到这里）、题注上：也算选中
     const idx = this.cellIndex(target);
     // 触屏：手指划动是滚动页面，抬起时没怎么动才算点了一下、选中
@@ -370,6 +387,25 @@ export class WidgetHost {
       const r = cell.getBoundingClientRect();
       const side: Side = x < r.left + r.width / 2 ? "before" : "after";
       const same = dst.from === src.from;
+      // 并排、拼图的某一行：靠上下边（各四分之一，最多 28px）放下，自己单独成一行（多行拼图）
+      const rowEl = cell.parentElement;
+      if (dst.block.imgs.length >= 2 && rowEl) {
+        const rr = rowEl.getBoundingClientRect();
+        const band = Math.min(28, rr.height / 4);
+        const where: Where | null = y < rr.top + band ? "above" : y > rr.bottom - band ? "below" : null;
+        if (where) {
+          const rows = rowsOf(dst.block.meta, dst.block.imgs.length);
+          const row = rowOfImg(rows, i).r;
+          if (same) {
+            const rf = rowOfImg(rows, srcIdx).r;
+            const at = where === "above" ? row : row + 1;
+            if (rows[rf] === 1 && (at === rf || at === rf + 1)) return null;
+          }
+          const ok = same || dst.block.imgs.length < MAX_GRID;
+          const fig = rowEl.parentElement!.getBoundingClientRect();
+          return { kind: "newrow", dst, r: row, where, ok, rect: { x: fig.left, y: where === "above" ? rr.top - 3 : rr.bottom + 1, w: fig.width, h: 3 } };
+        }
+      }
       if (same && src.block.imgs.length === 1) return null;
       if (same && (i === srcIdx || (side === "after" && i === srcIdx - 1) || (side === "before" && i === srcIdx + 1))) return null;
       const ok = same || dst.block.imgs.length < MAX_ROW;
@@ -398,12 +434,13 @@ export class WidgetHost {
     const before = docLines(view);
     let after: string[] | null;
     if (d.kind === "row") after = joinRow(before, src.block.start, srcIdx, d.dst.block.start, d.i, d.side);
+    else if (d.kind === "newrow") after = newRow(before, src.block.start, srcIdx, d.dst.block.start, d.r, d.where);
     else after = moveTo(before, src.block.start, srcIdx, d.line);
     if (!after) return;
     this.b.write(view, before, after);
     // 选中挪过去的那张
     const raw = src.block.imgs[srcIdx].raw;
-    const near = d.kind === "row" ? d.dst.block.start : d.line;
+    const near = d.kind === "line" ? d.line : d.dst.block.start;
     const blocks = this.blocksOf(view);
     let best: { p: BlockPos; i: number; dist: number } | null = null;
     for (const p of blocks) {
@@ -473,7 +510,12 @@ export class WidgetHost {
     const cells = Array.from(root.querySelectorAll<HTMLElement>(".ggi-cell"));
     const widths = cells.map((c) => c.getBoundingClientRect().width);
     const ratios = cells.map((c) => Number(c.dataset.ratio) || 1.5);
-    const sumR = ratios.reduce((a, b) => a + b, 0);
+    // 拼图：每行各自按比例；cols 是整块每张一个，存的是在这一行里占的百分比
+    const rowEl = cells[i]?.parentElement;
+    const mine = cells.map((c) => c.parentElement === rowEl);
+    const sumR = ratios.reduce((a, b, k) => a + (mine[k] ? b : 0), 0);
+    const rowOf = (k: number) => cells[k]?.parentElement;
+    const rowTotal = (arr: number[], k: number) => arr.reduce((a, b, j) => a + (rowOf(j) === rowOf(k) ? b : 0), 0);
     const doc = root.ownerDocument;
     const x0 = e.clientX;
     let next = widths;
@@ -484,8 +526,9 @@ export class WidgetHost {
       next = [...widths];
       next[i] = a;
       next[i + 1] = pair - a;
-      const total = next.reduce((s, x) => s + x, 0);
+      const total = next.reduce((s, x, k) => s + (mine[k] ? x : 0), 0);
       cells.forEach((c, k) => {
+        if (!mine[k]) return;
         const grow = (next[k] / total) * sumR;
         c.style.setProperty("--ggi-grow", String(grow));
         c.style.setProperty("--ggi-ar", String(grow));
@@ -497,12 +540,19 @@ export class WidgetHost {
       doc.removeEventListener("pointercancel", up, true);
       root.removeClass("is-resizing");
       if (next === widths) return;
-      const total = next.reduce((s, x) => s + x, 0);
-      this.setMeta(view, p, { cols: next.map((x) => Math.round((x / total) * 1000) / 10) });
+      this.setMeta(view, p, { cols: next.map((x, k) => Math.round((x / rowTotal(next, k)) * 1000) / 10) });
     };
     doc.addEventListener("pointermove", move, true);
     doc.addEventListener("pointerup", up, true);
     doc.addEventListener("pointercancel", up, true);
+  }
+
+  /** 整块重排（排成拼图、合并）：写回后选中这一块的第一张 */
+  private restructure(view: EditorView, fn: (lines: string[]) => string[] | null): void {
+    const before = docLines(view);
+    const after = fn(before);
+    if (!after) return;
+    this.b.write(view, before, after);
   }
 
   /** 改注释字段（选中状态留着） */
@@ -628,6 +678,21 @@ export class WidgetHost {
           }),
       );
     }
+    // 多行拼图：按每行几张重排；拼图排回一行；和下面隔着空行的图片合成一块
+    const n = p.block.imgs.length;
+    if (n >= 3) {
+      const now = rowsOf(p.block.meta, n);
+      for (const per of [2, 3, 4]) {
+        if (per >= n) continue;
+        const want = Array.from({ length: Math.ceil(n / per) }, (_v, k) => Math.min(per, n - k * per));
+        if (want.length === now.length && want.every((x, k) => x === now[k])) continue;
+        m.addItem((i) => i.setSection("ggi-layout").setTitle(t.gridPer(per)).setIcon("layout-grid").onClick(() => this.restructure(view, (ls) => arrange(ls, p.block.start, per))));
+      }
+    }
+    if (n >= 2 && n <= MAX_ROW && rowsOf(p.block.meta, n).length > 1)
+      m.addItem((i) => i.setSection("ggi-layout").setTitle(t.gridOneRow).setIcon("columns-3").onClick(() => this.restructure(view, (ls) => arrange(ls, p.block.start, MAX_ROW))));
+    if (!p.block.list && nextMergeable(lines(), p.block.start))
+      m.addItem((i) => i.setSection("ggi-layout").setTitle(t.mergeBelow).setIcon("layout-grid").onClick(() => this.restructure(view, (ls) => mergeNext(ls, p.block.start))));
     const origin = img.kind === "wiki" || !/^[a-z][a-z0-9+.-]*:/i.test(img.target) ? originOf(linkPath(img), file) : undefined;
     if (origin) m.addItem((i) => i.setSection("ggi-layout").setTitle(t.backToRemote).setIcon("globe").onClick(() => this.toRemote(view, img.line, img.raw, origin)));
     // 原生：在新标签页打开、重命名……（并触发 file-menu，别的插件挂的项也在）
@@ -721,7 +786,9 @@ export class WidgetHost {
       for (const k of ["tl", "tr", "bl", "br"]) c.createDiv({ cls: `ggi-handle is-corner is-${k}` });
       return;
     }
-    cells.slice(0, -1).forEach((c, i) => {
+    // 缝只在同一行的两张之间（拼图里每行最后一张后面没有）
+    cells.forEach((c, i) => {
+      if (c.nextElementSibling?.hasClass("ggi-cell") !== true) return;
       const g = c.createDiv({ cls: "ggi-gap", attr: { "data-i": String(i) } });
       setTooltip(g, t.resetCols, { placement: "top" });
     });
@@ -883,6 +950,10 @@ export class WidgetHost {
     if (own && cap) {
       cap.after(input);
       input.style.setProperty("--ggi-grow", cap.style.getPropertyValue("--ggi-grow"));
+    } else if (own && root.hasClass("ggi-grid")) {
+      // 多行拼图还没有题注：框放在这张图那一行的下面
+      const row = fig.querySelector<HTMLElement>(`:scope > .ggi-imgs > .ggi-cell[data-i="${cell}"]`)?.parentElement;
+      row?.after(input);
     }
     const old = own ? caps[cell] : (p.block.meta.cap ?? "");
     input.value = old;
@@ -921,6 +992,7 @@ export class WidgetHost {
 
 type Drop =
   | { kind: "row"; dst: BlockPos; i: number; side: Side; ok: boolean; rect: R }
+  | { kind: "newrow"; dst: BlockPos; r: number; where: Where; ok: boolean; rect: R }
   | { kind: "line"; line: number; ok: boolean; rect: R };
 interface R {
   x: number;
@@ -937,7 +1009,7 @@ function showDrop(mark: HTMLElement, d: Drop | null): void {
   mark.style.setProperty("--y", `${d.rect.y}px`);
   mark.style.setProperty("--w", `${d.rect.w}px`);
   mark.style.setProperty("--h", `${d.rect.h}px`);
-  mark.setAttr("aria-label", d.ok ? "" : t.rowFull);
+  mark.setAttr("aria-label", d.ok ? "" : d.kind === "newrow" ? t.gridFull : t.rowFull);
 }
 
 /** Obsidian 自己的界面文字（和原生菜单一字不差，跟着 Obsidian 的语言）；拿不到用我们的 */

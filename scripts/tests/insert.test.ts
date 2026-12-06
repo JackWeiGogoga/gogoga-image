@@ -22,21 +22,22 @@ test("插多张：并排，一行最多 4 张，题注在最后一行", () => {
   assert.equal(b[0].imgs.length, 2);
   const six = buildInsert(["1", "2", "3", "4", "5", "6"].map((n) => `![[${n}.png]]`), { a: "center", cap: "六张" });
   const blocks = findBlocks(six);
-  assert.equal(blocks.length, 2);
-  assert.equal(blocks[0].imgs.length, 4);
-  assert.equal(blocks[1].imgs.length, 2);
-  assert.equal(blocks[0].meta.cap, undefined);
-  assert.equal(blocks[1].meta.cap, "六张");
-  assert.equal(blocks[1].meta.a, "center");
+  assert.equal(blocks.length, 1, "超过 4 张排成一块多行拼图");
+  assert.equal(blocks[0].imgs.length, 6);
+  assert.deepEqual(blocks[0].meta.rows, [3, 3]);
+  assert.equal(blocks[0].meta.cap, "六张");
+  assert.equal(blocks[0].meta.a, "center");
   const five = findBlocks(buildInsert(["1", "2", "3", "4", "5"].map((n) => `![[${n}.png]]`), {}));
-  assert.equal(five.length, 2, "第 5 张单独一块");
-  assert.equal(five[1].imgs.length, 1);
+  assert.equal(five.length, 1);
+  assert.deepEqual(five[0].meta.rows, [3, 2], "5 张：3 + 2");
+  const many = findBlocks(buildInsert(Array.from({ length: 45 }, (_v, n) => `![[${n}.png]]`), {}));
+  assert.deepEqual(many.map((b) => b.imgs.length), [40, 5], "超过 40 张分成两块");
 });
 
-test("粘贴几张：设了宽度写进链接；并排开着时两张以上排成一行", () => {
+test("粘贴几张：设了宽度写进链接；并排开着时两张以上排成一行，超过 4 张排成拼图", () => {
   assert.deepEqual(pastedLines(["![[a.png]]"], { width: 0, row: true }), ["![[a.png]]"]);
   assert.deepEqual(pastedLines(["![[a.png]]", "![](b%20c.png)"], { width: 300, row: false }), ["![[a.png|300]]", "![|300](b%20c.png)"]);
   assert.deepEqual(pastedLines(["![[a.png]]", "![[b.png]]"], { width: 0, row: true }), ["![[a.png]]", "![[b.png]]", '<!-- gogoga-image: {"row":2} -->']);
   const five = pastedLines(["1", "2", "3", "4", "5"].map((n) => `![[${n}.png]]`), { width: 0, row: true });
-  assert.deepEqual(five, ["![[1.png]]", "![[2.png]]", "![[3.png]]", "![[4.png]]", '<!-- gogoga-image: {"row":4} -->', "", "![[5.png]]"]);
+  assert.deepEqual(five, ["![[1.png]]", "![[2.png]]", "![[3.png]]", "![[4.png]]", "![[5.png]]", '<!-- gogoga-image: {"row":5,"rows":[3,2]} -->']);
 });

@@ -26,6 +26,8 @@
 .ggi-row > .ggi-figure { width: 100%; max-width: min(100%, var(--ggi-row-max, 100%)); }
 .ggi-row .ggi-cell { flex: var(--ggi-grow, 1.5) 1 0; aspect-ratio: var(--ggi-ar, 1.5); overflow: visible; }
 .ggi-row .ggi-cell img { width: 100%; height: 100%; object-fit: cover; }
+/* 多行拼图：每行和整块一样宽、各自等高，行与行之间和列之间一样的缝 */
+.ggi-grid > .ggi-figure > .ggi-imgs + .ggi-imgs, .ggi-grid > .ggi-figure > .ggi-caps + .ggi-imgs { margin-top: var(--ggi-gap); }
 
 /* ---------- 环绕：块本身高度是 0，图片浮出去，后面的段落绕着排 ---------- */
 .ggi-block.ggi-wrap-left, .ggi-block.ggi-wrap-right { padding: 0; }
@@ -78,6 +80,14 @@
 .ggi-tb-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--background-modifier-border); }
 
 /* ---------- 手柄：单图左右边改宽，并排缝改列宽 ---------- */
+/* 两块图片之间的缝（上面紧挨着另一块图片、或者在笔记开头）：鼠标移上去出一条插入线，点一下插入空行。
+   正好盖住两块之间的上下内边距；手柄的层级更高，不会被它挡住 */
+.ggi-lp > .ggi-insert { display: none; position: absolute; left: 0; right: 0; top: -0.35em; height: 0.7em; z-index: 2; cursor: text; }
+.markdown-source-view .cm-content > .ggi-lp.ggi-block:not(.ggi-wrap-left):not(.ggi-wrap-right) + .ggi-lp.ggi-block:not(.ggi-wrap-left):not(.ggi-wrap-right) > .ggi-insert,
+.markdown-source-view .cm-content > .ggi-lp.ggi-block:first-child:not(.ggi-wrap-left):not(.ggi-wrap-right) > .ggi-insert { display: block; }
+.markdown-source-view .cm-content > .ggi-lp.ggi-block:first-child > .ggi-insert { top: 0; height: 0.35em; }
+.ggi-lp > .ggi-insert::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; border-radius: 1px; background: var(--interactive-accent); opacity: 0; transition: opacity 0.12s; }
+.ggi-lp > .ggi-insert:hover::after { opacity: 1; }
 .ggi-handle { position: absolute; top: 50%; width: 8px; height: 44px; margin-top: -22px; z-index: 4; border-radius: 4px; background: var(--interactive-accent); border: 2px solid var(--background-primary); cursor: ew-resize; }
 .ggi-handle.is-left { left: -6px; }
 .ggi-handle.is-right { right: -6px; }

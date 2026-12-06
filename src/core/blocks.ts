@@ -6,6 +6,7 @@
  *   <!-- gogoga-image: {"a":"center","cap":"…"} --> ← 注释：紧跟在图片行下面
  *
  * 一条注释管它上面紧挨着的几张图：row 写几张就管几张（并排，2～4 张），不写就只管一张。
+ * 多行拼图：rows 写每行几张（每行 1～4 张，加起来等于 row），如 {"row":5,"rows":[2,3]}；cols、caps 还是每张图一个，按顺序。
  * 没被注释管到的图片行各自是一块（原样显示）。注释坏了、上面没有图片，就当它不存在。
  *
  * 列表项里只有一张图（`- ![[a.png|300]]`、`  1. ![](a.png)`）也认，算「列表图」：只能改宽度、裁剪标注这些，
@@ -22,8 +23,10 @@ export interface Meta {
   wrap?: Wrap;
   /** 环绕时只绕后面几段；不写就绕到下一个标题或分隔线 */
   n?: number;
-  /** 并排：管上面几张图（2～4） */
+  /** 并排：管上面几张图（一行 2～4；多行拼图最多 MAX_GRID 张） */
   row?: number;
+  /** 多行拼图：每行几张（每行 1～4，至少两行，加起来等于 row）；一行的并排不写 */
+  rows?: number[];
   /** 并排时各列宽度的比例；不写就按图片原比例等高排满 */
   cols?: number[];
   /** 题注（并排时是整行的题注） */
@@ -66,6 +69,43 @@ export interface Block {
 }
 
 export const META_PREFIX = "<!-- gogoga-image:";
+/** 一行最多几张 */
+export const ROW_MAX = 4;
+/** 一块拼图最多几张 */
+export const MAX_GRID = 40;
+
+/** rows 对不对：至少两行、每行 1～ROW_MAX 张、加起来是 n */
+export function validRows(rows: unknown, n: number): rows is number[] {
+  return Array.isArray(rows) && rows.length >= 2 && rows.every((r) => Number.isInteger(r) && r >= 1 && r <= ROW_MAX) && rows.reduce((a: number, b: number) => a + b, 0) === n;
+}
+
+/** n 张图按每行最多 per 张从前往后排（最后一行可能少）；per 不给时尽量平均（5 张 3+2、7 张 4+3） */
+export function chunkRows(n: number, per?: number): number[] {
+  if (per) {
+    const out: number[] = [];
+    for (let left = n; left > 0; left -= per) out.push(Math.min(per, left));
+    return out;
+  }
+  const k = Math.ceil(n / ROW_MAX);
+  const base = Math.floor(n / k);
+  return Array.from({ length: k }, (_v, i) => base + (i < n % k ? 1 : 0));
+}
+
+/** 块里每行几张（一行的并排、单图都是一行） */
+export function rowsOf(meta: Meta, n: number): number[] {
+  if (validRows(meta.rows, n)) return [...meta.rows];
+  return n > ROW_MAX ? chunkRows(n) : [n];
+}
+
+/** 第 i 张在第几行、这一行从第几张开始 */
+export function rowOfImg(rows: number[], i: number): { r: number; first: number } {
+  let first = 0;
+  for (let r = 0; r < rows.length; r++) {
+    if (i < first + rows[r]) return { r, first };
+    first += rows[r];
+  }
+  return { r: rows.length - 1, first: first - rows[rows.length - 1] };
+}
 const META_RE = /^<!-- gogoga-image:\s*(\{.*\})\s*-->\s*$/;
 const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|tiff?)$/i;
 const SIZE_RE = /^\s*(\d{1,5})(?:\s*x\s*(\d{1,5}))?\s*$/;
@@ -161,8 +201,9 @@ export function parseMeta(text: string): Meta | null {
   if (r.wrap === "left" || r.wrap === "right") out.wrap = r.wrap;
   const n = num(r.n, 1, 99);
   if (n !== undefined) out.n = Math.round(n);
-  const row = num(r.row, 2, 4);
+  const row = num(r.row, 2, MAX_GRID);
   if (row !== undefined) out.row = Math.round(row);
+  if (out.row && validRows(r.rows, out.row)) out.rows = r.rows;
   if (Array.isArray(r.cols) && r.cols.length >= 2 && r.cols.every((c) => num(c, 0.01, 1000) !== undefined)) out.cols = r.cols as number[];
   if (typeof r.cap === "string" && r.cap.trim()) out.cap = r.cap;
   if (Array.isArray(r.caps) && r.caps.length >= 2 && r.caps.every((c) => typeof c === "string") && r.caps.some((c) => c.trim())) out.caps = r.caps;
@@ -178,6 +219,7 @@ export function writeMeta(meta: Meta): string | null {
   if (meta.wrap && meta.n) o.n = meta.n;
   if (meta.row && meta.row >= 2) {
     o.row = meta.row;
+    if (validRows(meta.rows, meta.row)) o.rows = meta.rows;
     if (meta.cols && meta.cols.length === meta.row) o.cols = meta.cols.map((c) => Math.round(c * 100) / 100);
     if (meta.caps && meta.caps.length === meta.row && meta.caps.some((c) => c.trim())) o.caps = meta.caps.map((c) => c.trim());
   }
@@ -250,12 +292,18 @@ export function findBlocks(lines: string[]): Block[] {
     const got = i - s;
     if (got < 2) {
       delete meta.row;
+      delete meta.rows;
       delete meta.cols;
       delete meta.caps;
     } else {
       meta.row = got;
       if (meta.cols && meta.cols.length !== got) delete meta.cols;
       if (meta.caps && meta.caps.length !== got) delete meta.caps;
+      // 每行几张对不上（上面的图少了）：超过一行能放的按平均分行，否则排成一行
+      if (!validRows(meta.rows, got)) {
+        delete meta.rows;
+        if (got > ROW_MAX) meta.rows = chunkRows(got);
+      }
     }
     // 并排的不环绕
     if (meta.row) {
@@ -415,6 +463,7 @@ export function editMeta(b: Block, patch: Partial<Record<keyof Meta, unknown>>):
     if (v === undefined || v === null) delete (next as Record<string, unknown>)[k];
     else (next as Record<string, unknown>)[k] = v;
   }
+  if (next.row && next.rows && !validRows(next.rows, next.row)) delete next.rows;
   if (next.row) {
     delete next.wrap;
     delete next.n;

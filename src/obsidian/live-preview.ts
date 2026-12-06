@@ -111,6 +111,8 @@ class BlockWidget extends WidgetType {
     const root = createDiv();
     root.className = this.list ? "ggi-lp ggi-lp-list" : "ggi-lp";
     renderBlock(root, this.block, { app: this.host.app, sourcePath: this.path, thumbs: true });
+    // 上沿一条细缝：上面紧挨着另一块图片、或者在笔记开头时（样式里才显示），点一下在这里插入一个空行（像飞书）
+    if (!this.list) root.createDiv({ cls: "ggi-insert" });
     this.host.attach(view, root, this);
     return root;
   }
