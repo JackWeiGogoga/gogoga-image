@@ -10,7 +10,7 @@
  */
 
 import { type App, type MarkdownPostProcessorContext, MarkdownView, TFile } from "obsidian";
-import { type Block, findBlocks, type Img, wrapEnd } from "../core/blocks";
+import { type Block, expandInline, findBlocks, type Img, wrapEnd } from "../core/blocks";
 import { imgFile, renderBlock } from "./render";
 
 export interface ReadingHost {
@@ -29,20 +29,26 @@ export function readingProcessor(host: ReadingHost) {
       (ctx as MarkdownPostProcessorContext & { promises?: Promise<unknown>[] }).promises?.push(p);
       return p;
     }
-    const lines = info.text.split("\n");
+    // 行号按展开后的算（同一行挨着的几张图展开成并排），段落的起止换算过来
+    const ex = expandInline(info.text.split("\n"));
+    const lines = ex.lines;
     const blocks = findBlocks(lines);
     if (blocks.length === 0) return;
+    const ls = ex.map.findIndex((r) => r >= info.lineStart);
+    if (ls < 0) return;
+    let le = ls;
+    while (le + 1 < ex.map.length && ex.map[le + 1] <= info.lineEnd) le++;
     // 这一段是某个环绕块结束的地方：清掉浮动
     for (const b of blocks) {
-      if (b.meta.wrap && wrapEnd(lines, b) === info.lineStart) el.addClass("ggi-clear");
+      if (b.meta.wrap && wrapEnd(lines, b) === ls) el.addClass("ggi-clear");
     }
-    const mine = blocks.filter((b) => b.metaLine !== null && b.start >= info.lineStart && b.end - 1 <= info.lineEnd);
+    const mine = blocks.filter((b) => b.metaLine !== null && b.start >= ls && b.end - 1 <= le);
     if (mine.length === 0) return;
     const p = el.querySelector(":scope > p");
     if (!p) return;
     // 段落里的图片（原生的嵌入 span、或 markdown 图片的 img），按出现顺序对应段落里的行
     const embeds = Array.from(p.querySelectorAll<HTMLElement>(":scope > .internal-embed, :scope > img"));
-    const paraImgLines = lines.slice(info.lineStart, info.lineEnd + 1).map((t, k) => ({ k: info.lineStart + k, t })).filter(({ k }) => blocks.some((b) => k >= b.start && k < b.end));
+    const paraImgLines = lines.slice(ls, le + 1).map((t, k) => ({ k: ls + k, t })).filter(({ k }) => blocks.some((b) => k >= b.start && k < b.end));
     if (embeds.length < paraImgLines.length) return;
     // 段落末尾那几张图对应这几行（段落前面可能还有带图的文字行，那些图不在 embeds 末尾之外）
     const offset = embeds.length - paraImgLines.length;
@@ -94,11 +100,11 @@ async function noteText(app: App, path: string): Promise<string | null> {
   return f instanceof TFile ? app.vault.cachedRead(f) : null;
 }
 
-/** 段落里独占一行的图片：前后（跳过空白）是段落边界或换行。文字中间的图不算 */
+/** 段落里独占一行的图片（同一行挨着的几张图也算）：前后（跳过空白、挨着的图）是段落边界或换行。文字中间的图不算 */
 function aloneInLine(n: HTMLElement): boolean {
   const side = (dir: "previousSibling" | "nextSibling"): boolean => {
     let s = n[dir];
-    while (s && s.nodeType === Node.TEXT_NODE && !s.textContent?.trim()) s = s[dir];
+    while (s && ((s.nodeType === Node.TEXT_NODE && !s.textContent?.trim()) || (s as Element).matches?.(".internal-embed, img"))) s = s[dir];
     return !s || (s as Element).instanceOf?.(HTMLBRElement) === true;
   };
   return side("previousSibling") && side("nextSibling");
@@ -151,8 +157,7 @@ function clearAfter(box: HTMLElement, b: Block, root: HTMLElement): void {
 async function exportBlocks(host: ReadingHost, el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
   const text = await noteText(host.app, ctx.sourcePath);
   if (!text) return;
-  const lines = text.split("\n");
-  const blocks = findBlocks(lines);
+  const blocks = findBlocks(expandInline(text.split("\n")).lines);
   if (!blocks.some((b) => b.metaLine !== null)) return;
   const cands = Array.from(el.querySelectorAll<HTMLElement>("p > .internal-embed, p > img")).filter(
     (n) => !n.parentElement!.closest("blockquote, li, table, .callout") && aloneInLine(n),

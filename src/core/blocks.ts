@@ -272,6 +272,93 @@ export function findBlocks(lines: string[]): Block[] {
   return blocks.sort((a, b) => a.start - b.start);
 }
 
+/**
+ * 同一行挨着写的几张图（`![[a.png]]![[b.png]]`，中间只有空白）当成并排：
+ * 读的时候把这一行展开成「每张一行 + 一行 row 注释」（虚的，map 记每一行来自原文第几行），
+ * 块、改动都按展开后的行算；写回时只有动过的那一行换成展开的写法，没动的照原样（见 collapseEdit）。
+ */
+export interface Expanded {
+  lines: string[];
+  /** 展开后第 k 行来自原文第几行 */
+  map: number[];
+}
+
+const WIKI_TOKEN = /^!\[\[[^\]\n]+\]\]/;
+const MD_TOKEN = /^!\[[^\]\n]*\]\((?:<[^>\n]+>|[^\s)]+)(?:\s+"[^"\n]*")?\)/;
+
+/** 一行里只有 2～4 张图（中间只有空白）：返回每张图的原文；否则 null */
+export function splitInline(text: string): string[] | null {
+  if (/^\s/.test(text)) return null;
+  const out: string[] = [];
+  let s = text.trimEnd();
+  while (s) {
+    const m = WIKI_TOKEN.exec(s) ?? MD_TOKEN.exec(s);
+    if (!m || !parseLink(m[0], m[0], 0)) return null;
+    out.push(m[0]);
+    s = s.slice(m[0].length).replace(/^[ \t]+/, "");
+    if (out.length > 4) return null;
+  }
+  return out.length >= 2 ? out : null;
+}
+
+export function expandInline(lines: string[]): Expanded {
+  const skip = skipMask(lines);
+  const out: string[] = [];
+  const map: number[] = [];
+  lines.forEach((t, i) => {
+    const parts = skip[i] ? null : splitInline(t);
+    if (!parts) {
+      out.push(t);
+      map.push(i);
+      return;
+    }
+    for (const p of [...parts, writeMeta({ row: parts.length })!]) {
+      out.push(p);
+      map.push(i);
+    }
+  });
+  return { lines: out, map };
+}
+
+/** 原文第 real 行在展开后从第几行开始（超出末尾按多出的行数往后算） */
+export function toExpanded(ex: Expanded, real: number): number {
+  const k = ex.map.findIndex((r) => r >= real);
+  if (k >= 0) return k;
+  const last = ex.map.length ? ex.map[ex.map.length - 1] : -1;
+  return ex.lines.length + (real - last - 1);
+}
+
+/** 展开后第 k 行在原文第几行 */
+export function toReal(ex: Expanded, k: number): number {
+  if (k < ex.map.length) return ex.map[k];
+  const last = ex.map.length ? ex.map[ex.map.length - 1] : -1;
+  return last + 1 + (k - ex.map.length);
+}
+
+/**
+ * 展开后的行从 ex.lines 改成了 after：换算回原文。改动碰到的那几行原文（同一行展开的几行算一行）
+ * 换成 after 里对应的部分，其余原文不动。
+ */
+export function collapseEdit(real: string[], ex: Expanded, after: string[]): string[] {
+  const B = ex.lines;
+  const n = B.length;
+  const m = after.length;
+  let a = 0;
+  while (a < n && a < m && B[a] === after[a]) a++;
+  if (a === n && a === m) return real.slice();
+  let b = 0;
+  while (b < n - a && b < m - a && B[n - 1 - b] === after[m - 1 - b]) b++;
+  let ca = a;
+  let ce = n - b;
+  if (ca < n) while (ca > 0 && ex.map[ca - 1] === ex.map[ca]) ca--;
+  else ca = n;
+  if (ce < ca) ce = ca;
+  while (ce > ca && ce < n && ex.map[ce] === ex.map[ce - 1]) ce++;
+  const rs = ca < n ? ex.map[ca] : real.length;
+  const re = ce > ca ? ex.map[ce - 1] + 1 : rs;
+  return [...real.slice(0, rs), ...after.slice(ca, m - (n - ce)), ...real.slice(re)];
+}
+
 /** 块占的最后一行（含注释） */
 export function lastLine(b: Block): number {
   return b.metaLine ?? b.end - 1;
@@ -293,7 +380,8 @@ export function renderImg(img: Img): string {
   const m = MD_RE.exec(linkPart(img));
   const url = m ? m[2] : /[\s()]/.test(img.target) ? `<${img.target}>` : img.target;
   const title = m?.[3] ?? "";
-  return `${pre}![${[img.alt, size].filter((x) => x).join("|")}](${url}${title})`;
+  // 没有替代文字时宽度也要写在竖线后面（`![|300](a.png)`）：只写 `![300]` 会被当成替代文字
+  return `${pre}![${img.alt}${size ? "|" + size : ""}](${url}${title})`;
 }
 
 /** 这一行里链接那一段（列表图去掉前面的列表记号） */

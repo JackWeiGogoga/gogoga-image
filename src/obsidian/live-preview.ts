@@ -13,7 +13,7 @@ import { EditorSelection, EditorState, type Extension, Prec, RangeSetBuilder, St
 import { isolateHistory } from "@codemirror/commands";
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
-import { type Block, findBlocks, lastLine, wrapEnd } from "../core/blocks";
+import { type Block, collapseEdit, type Expanded, expandInline, findBlocks, lastLine, toReal, wrapEnd } from "../core/blocks";
 import { removeImg } from "../core/ops";
 import { imageEpoch, renderBlock } from "./render";
 import type { WidgetHost } from "./widget";
@@ -36,14 +36,29 @@ export const selectEffect = StateEffect.define<Selected | null>();
 /** 这次更新里的选区变化是我们放的（停在块旁边），别把选中清掉 */
 const keepSelected = StateEffect.define<null>();
 
-function docLines(doc: Text): string[] {
+export function realLines(doc: Text): string[] {
   const out: string[] = [];
   for (let i = 1; i <= doc.lines; i++) out.push(doc.line(i).text);
   return out;
 }
 
+/** 按块算的行：同一行挨着的几张图展开成并排（见 expandInline）。块、改动的行号都是这里的 */
+export function expanded(doc: Text): Expanded {
+  return expandInline(realLines(doc));
+}
+
+function docLines(doc: Text): string[] {
+  return expanded(doc).lines;
+}
+
+/** 展开后第 k 行对应文档里哪一行 */
+export function docLine(doc: Text, k: number) {
+  return doc.line(Math.min(doc.lines, toReal(expanded(doc), k) + 1));
+}
+
 function positions(doc: Text): BlockPos[] {
-  return findBlocks(docLines(doc)).map((block) => ({ block, from: doc.line(block.start + 1).from + (block.imgs[0].prefix?.length ?? 0), to: doc.line(lastLine(block) + 1).to }));
+  const ex = expanded(doc);
+  return findBlocks(ex.lines).map((block) => ({ block, from: doc.line(ex.map[block.start] + 1).from + (block.imgs[0].prefix?.length ?? 0), to: doc.line(ex.map[lastLine(block)] + 1).to }));
 }
 
 /** 文件里所有图片块的位置；不在实时预览、关了接管时为空 */
@@ -135,7 +150,7 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
     if (b.block.meta.wrap) {
       const end = wrapEnd(lines, b.block);
       if (end >= 0) {
-        const line = doc.line(end + 1);
+        const line = docLine(doc, end);
         const pad = pads.get(line.from) ?? 0;
         items.push({ from: line.from, to: line.from, deco: Decoration.line({ class: "ggi-wrap-end", attributes: pad > 0 ? { style: `padding-top:${pad}px` } : {} }) });
       }
@@ -388,7 +403,7 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
       if (!b.block.meta.wrap) continue;
       const end = wrapEnd(docLines(view.state.doc), b.block);
       if (end < 0) continue;
-      const line = view.state.doc.line(end + 1);
+      const line = docLine(view.state.doc, end);
       const fig = host.figureOf(view, b.from);
       if (!fig) {
         const keep = old.get(line.from);
@@ -457,6 +472,13 @@ function deleteBefore(view: EditorView, field: BlocksField, select: (v: EditorVi
 
 /** 把整篇从 before 改成 after：只改中间变了的那一段，一次事务、单独一步撤销 */
 export function writeLines(view: EditorView, before: string[], after: string[], selection?: { anchor: number }, select?: Selected | null): void {
+  // before 是展开后的行：换算回原文，没动的同一行多图照原样
+  const real = realLines(view.state.doc);
+  if (before.length !== real.length || before.some((l, i) => l !== real[i])) {
+    const ex = expandInline(real);
+    after = collapseEdit(real, ex, after);
+    before = real;
+  }
   let a = 0;
   while (a < before.length && a < after.length && before[a] === after[a]) a++;
   let b = 0;

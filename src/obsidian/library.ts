@@ -5,7 +5,7 @@
  * 「清理未引用的图片」也在这里：筛「未引用」（规则同以前：原文提到文件名、标注图的原图都算有用）。
  */
 
-import { debounce, ItemView, type MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import type { ConvertOpts } from "../core/convert";
 import { openImageViewer } from "../core/image-viewer";
 import { renderName, sanitize } from "../core/naming";
@@ -28,6 +28,26 @@ export interface LibraryHost {
   convertOpts(): ConvertOpts;
   /** 最近用过的笔记编辑器（插入到笔记用） */
   lastMarkdown(): Promise<MarkdownView | null>;
+  /** 最近用过的笔记（「本篇笔记」范围用）；不用加载没打开过的标签页 */
+  lastNote(): TFile | null;
+}
+
+/** 文件夹下拉里「本篇笔记」那一项的值（不会是文件夹路径） */
+const NOTE_OPT = "\u0000note";
+
+/** 这篇笔记里用到的图片，按在笔记里第一次出现的先后 */
+export function noteImages(app: ItemView["app"], note: TFile): TFile[] {
+  const cache = app.metadataCache.getFileCache(note);
+  const refs = [...(cache?.embeds ?? []), ...(cache?.links ?? [])].sort((a, b) => a.position.start.offset - b.position.start.offset);
+  const out: TFile[] = [];
+  const seen = new Set<string>();
+  for (const r of refs) {
+    const f = app.metadataCache.getFirstLinkpathDest(r.link.replace(/[#^].*$/, ""), note.path);
+    if (!f || seen.has(f.path) || !IMAGE_EXT.has(f.extension.toLowerCase())) continue;
+    seen.add(f.path);
+    out.push(f);
+  }
+  return out;
 }
 
 export interface Ref {
@@ -63,6 +83,8 @@ export class LibraryView extends ItemView {
   navigation = true;
   q = "";
   folder = "";
+  /** 只看这篇笔记里的图（路径）；空 = 全库。跟着切到的笔记走 */
+  note = "";
   filter: Filter = "all";
   sort: Sort = "new";
   group: Group = "none";
@@ -81,6 +103,8 @@ export class LibraryView extends ItemView {
   private banner!: HTMLElement;
   private countEl!: HTMLElement;
   private folderSel!: HTMLSelectElement;
+  /** 排序、分组下拉：看本篇笔记时按笔记里的先后排，这两个用不上 */
+  private ordered: HTMLSelectElement[] = [];
   private searchEl!: HTMLInputElement;
   private readonly reload = debounce(() => this.rebuild(), 250, true);
 
@@ -104,8 +128,9 @@ export class LibraryView extends ItemView {
   }
 
   /** 测试用 */
-  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean } {
+  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean; note: string } {
     return {
+      note: this.note,
       picking: this.picking,
       shown: this.list.map((f) => f.path),
       selected: [...this.selected],
@@ -146,7 +171,14 @@ export class LibraryView extends ItemView {
     const filters = bar.createDiv({ cls: "ggi-lib-filters" });
     this.folderSel = filters.createEl("select", { cls: "dropdown ggi-lib-folder" });
     this.folderSel.addEventListener("change", () => {
-      this.folder = this.folderSel.value;
+      const v = this.folderSel.value;
+      if (v === NOTE_OPT) {
+        this.note = this.host.lastNote()?.path ?? "";
+        this.folder = "";
+      } else {
+        this.note = "";
+        this.folder = v;
+      }
       this.rebuild();
     });
     const sel = <T extends string>(cls: string, opts: Record<T, string>, get: () => T, set: (v: T) => void): HTMLSelectElement => {
@@ -166,7 +198,9 @@ export class LibraryView extends ItemView {
       () => this.sort,
       (v) => (this.sort = v),
     );
+    this.ordered = [this.contentEl.querySelector<HTMLSelectElement>(".ggi-lib-sort")!];
     sel<Group>("ggi-lib-group", { none: t.groupNone, folder: t.groupFolder, month: t.groupMonth, type: t.groupType }, () => this.group, (v) => (this.group = v));
+    this.ordered.push(this.contentEl.querySelector<HTMLSelectElement>(".ggi-lib-group")!);
     this.countEl = filters.createDiv({ cls: "ggi-lib-count" });
     this.banner = root.createDiv({ cls: "ggi-lib-banner" });
     this.banner.hide();
@@ -224,6 +258,15 @@ export class LibraryView extends ItemView {
       }),
     );
     this.registerEvent(this.app.vault.on("modify", changed));
+    // 看本篇笔记时跟着切到的笔记走；文件夹下拉里「本篇笔记」的名字也跟着变
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        const f = leaf?.view instanceof MarkdownView ? leaf.view.file : null;
+        if (!f) return;
+        if (this.note && f.path !== this.note) this.note = f.path;
+        this.reload();
+      }),
+    );
     // 笔记里加、删了引用：引用数、未引用要重算
     this.registerEvent(
       this.app.metadataCache.on("resolved", () => {
@@ -236,6 +279,14 @@ export class LibraryView extends ItemView {
 
   async onClose(): Promise<void> {
     this.grid?.destroy();
+  }
+
+  /** 只看这篇笔记里的图（命令「查看本篇笔记的图片」） */
+  showNote(note: TFile): void {
+    this.note = note.path;
+    this.folder = "";
+    if (this.filter !== "all") this.setFilter("all", false);
+    this.rebuild();
   }
 
   /** 切到「未引用」：要先扫一遍全库（读笔记、白板原文） */
@@ -278,16 +329,23 @@ export class LibraryView extends ItemView {
     const folders = new Set<string>();
     for (const f of all) for (let p = folderOf(f.path); p; p = folderOf(p)) folders.add(p);
     const want = [...folders].sort((a, b) => a.localeCompare(b));
-    if (this.folderSel.options.length !== want.length + 1 || want.some((p, i) => this.folderSel.options[i + 1]?.value !== p)) {
+    const noteFile = this.note ? this.app.vault.getAbstractFileByPath(this.note) : null;
+    if (this.note && !(noteFile instanceof TFile)) this.note = "";
+    const cur = noteFile instanceof TFile ? noteFile : this.host.lastNote();
+    const opts: [string, string][] = [["", t.libraryAllFolders], ...(cur ? [[NOTE_OPT, t.libraryThisNote(cur.basename)] as [string, string]] : []), ...want.map((p): [string, string] => [p, p])];
+    const have = Array.from(this.folderSel.options);
+    if (have.length !== opts.length || opts.some(([v, l], i) => have[i].value !== v || have[i].text !== l)) {
       this.folderSel.empty();
-      this.folderSel.createEl("option", { value: "", text: t.libraryAllFolders });
-      for (const p of want) this.folderSel.createEl("option", { value: p, text: p });
+      for (const [v, l] of opts) this.folderSel.createEl("option", { value: v, text: l });
     }
     if (this.folder && !folders.has(this.folder)) this.folder = "";
-    this.folderSel.value = this.folder;
+    this.folderSel.value = this.note ? NOTE_OPT : this.folder;
+    this.contentEl.toggleClass("is-note", !!this.note);
+    for (const s of this.ordered) s.disabled = !!this.note;
 
     const words = this.q.toLowerCase().split(/\s+/).filter(Boolean);
-    let list = all.filter((f) => {
+    const source = noteFile instanceof TFile ? noteImages(this.app, noteFile) : all;
+    let list = source.filter((f) => {
       if (this.folder && !f.path.startsWith(this.folder + "/")) return false;
       if (words.length && !words.every((w) => f.path.toLowerCase().includes(w))) return false;
       if (this.filter === "unused") return !!this.unused?.has(f.path);
@@ -310,7 +368,10 @@ export class LibraryView extends ItemView {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     };
     const entries: Entry[] = [];
-    if (this.group === "none") {
+    if (this.note) {
+      // 本篇笔记：按在笔记里出现的先后，不分组
+      for (const f of list) entries.push({ kind: "img", file: f });
+    } else if (this.group === "none") {
       list.sort(cmp);
       for (const f of list) entries.push({ kind: "img", file: f });
     } else {
@@ -482,7 +543,8 @@ export class LibraryView extends ItemView {
     meta.createDiv({ text: new Date(f.stat.mtime).toLocaleString() });
     meta.createDiv({ cls: "ggi-lib-path", text: folderOf(f.path) || "/" });
     actions([f]);
-    const refs = refsOf(this.app, f);
+    // 看本篇笔记时这篇的引用排在前面
+    const refs = refsOf(this.app, f).sort((a, b) => Number(b.note.path === this.note) - Number(a.note.path === this.note));
     const head = d.createDiv({ cls: "ggi-lib-refs-head", text: t.libraryRefs(new Set(refs.map((r) => r.note.path)).size) });
     if (!refs.length) head.setText(this.unused?.has(f.path) || this.unused === null ? t.libraryNoRefs : t.libraryMentioned);
     const ul = d.createDiv({ cls: "ggi-lib-refs" });

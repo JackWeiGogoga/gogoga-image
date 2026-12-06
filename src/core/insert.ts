@@ -3,7 +3,7 @@
  * 多张并排，一行最多 4 张，多出来的另起一行；题注写在最后一行上。
  */
 
-import { type Align, type Meta, type Wrap, writeMeta } from "./blocks";
+import { type Align, type Meta, parseImgLine, renderImg, type Wrap, writeMeta } from "./blocks";
 
 export interface InsertOpts {
   a?: Align;
@@ -33,4 +33,16 @@ export function buildInsert(links: string[], o: InsertOpts): string[] {
     if (m) out.push(m);
   }
   return out;
+}
+
+/**
+ * 粘贴、拖入的几张图写成哪几行：设了显示宽度就写进链接（|宽度）；
+ * row 时两张以上并排（同 buildInsert，一行最多 4 张），否则每张一行。
+ */
+export function pastedLines(links: string[], o: { width: number; row: boolean }): string[] {
+  const sized = o.width > 0 ? links.map((l) => {
+    const img = parseImgLine(l);
+    return img ? renderImg({ ...img, width: o.width, height: undefined }) : l;
+  }) : links;
+  return o.row && sized.length >= 2 ? buildInsert(sized, {}) : sized;
 }

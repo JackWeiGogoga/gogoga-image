@@ -7,6 +7,7 @@
 import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { extOfMime, pickName, renderFolder } from "../core/naming";
+import { pastedLines } from "../core/insert";
 import type { ConvertOpts } from "../core/convert";
 import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
 import { t } from "../i18n";
@@ -25,6 +26,10 @@ export interface PasteOpts {
   convert: () => ConvertOpts;
   /** 保存文件夹模板；空 = 跟着 Obsidian 的附件位置 */
   folder: () => string;
+  /** 粘贴后的显示宽度；0 = 不写 */
+  width?: () => number;
+  /** 一次几张时并排 */
+  row?: () => boolean;
 }
 
 function extOf(f: File): string | null {
@@ -101,7 +106,8 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile)
   const to = editor.getCursor("to");
   const before = editor.getLine(from.line).slice(0, from.ch);
   const after = editor.getLine(to.line).slice(to.ch);
-  const text = (before.trim() ? "\n" : "") + links.join("\n") + (after.trim() ? "\n" : "");
+  const lines = pastedLines(links, { width: o.width?.() ?? 0, row: o.row?.() ?? false });
+  const text = (before.trim() ? "\n" : "") + lines.join("\n") + (after.trim() ? "\n" : "");
   editor.replaceSelection(text);
 }
 

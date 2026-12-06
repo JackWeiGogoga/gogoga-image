@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildInsert } from "../../src/core/insert";
+import { buildInsert, pastedLines } from "../../src/core/insert";
 import { findBlocks, parseMeta } from "../../src/core/blocks";
 
 test("插一张：默认就是一行链接；对齐、环绕、题注跟一行注释", () => {
@@ -31,4 +31,12 @@ test("插多张：并排，一行最多 4 张，题注在最后一行", () => {
   const five = findBlocks(buildInsert(["1", "2", "3", "4", "5"].map((n) => `![[${n}.png]]`), {}));
   assert.equal(five.length, 2, "第 5 张单独一块");
   assert.equal(five[1].imgs.length, 1);
+});
+
+test("粘贴几张：设了宽度写进链接；并排开着时两张以上排成一行", () => {
+  assert.deepEqual(pastedLines(["![[a.png]]"], { width: 0, row: true }), ["![[a.png]]"]);
+  assert.deepEqual(pastedLines(["![[a.png]]", "![](b%20c.png)"], { width: 300, row: false }), ["![[a.png|300]]", "![|300](b%20c.png)"]);
+  assert.deepEqual(pastedLines(["![[a.png]]", "![[b.png]]"], { width: 0, row: true }), ["![[a.png]]", "![[b.png]]", '<!-- gogoga-image: {"row":2} -->']);
+  const five = pastedLines(["1", "2", "3", "4", "5"].map((n) => `![[${n}.png]]`), { width: 0, row: true });
+  assert.deepEqual(five, ["![[1.png]]", "![[2.png]]", "![[3.png]]", "![[4.png]]", '<!-- gogoga-image: {"row":4} -->', "", "![[5.png]]"]);
 });

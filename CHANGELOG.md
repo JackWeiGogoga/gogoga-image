@@ -4,6 +4,17 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+- Several images written next to each other on one line (`![[a.png]]![[b.png]]`, up to 4) now count as a row: they show side by side, and a click brings up the toolbar, so dragging the gap, deleting and aligning all work. Clicking doesn't change the note; the line is split into one image per line plus a row comment only when you change the layout, and ⌘Z brings the original line back in one step. They show as a row in reading view and PDF export too.
+- Display width for pasted images (setting): pasted and dropped images are written with `|width`, so you don't have to shrink them one by one. Not set by default.
+- Several images pasted or dropped at once go side by side (up to 4 per row, the rest on new rows). On by default; you can turn it off in settings.
+- "This note" in the image library: run "Show images in this note", or pick "This note" in the folder dropdown, to see only the images this note uses, in the order they appear. It follows you when you switch notes. In the details panel this note's references come first; click one to jump to the line.
+
+### Fixed
+- Markdown image links without alt text (`![](a.png)`) got their width written as `![300](a.png)`, which Obsidian and the plugin read as alt text, so the width didn't apply. They're now written as `![|300](a.png)`.
+
 ## [0.3.1] - 2026-12-06
 
 ### Added
@@ -76,7 +87,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...HEAD
+[0.4.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.1.0...0.2.0

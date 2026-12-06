@@ -42,6 +42,10 @@ interface Settings {
   limitPx: number;
   /** 保存文件夹模板；空 = 跟着 Obsidian 的附件位置 */
   folder: string;
+  /** 粘贴、拖入后的显示宽度（写成 |宽度）；0 = 不写 */
+  pasteWidth: number;
+  /** 一次粘贴、拖入几张时排成并排（一行最多 4 张） */
+  pasteRow: boolean;
   thumbs: boolean;
   lastSeenVersion: string;
 }
@@ -64,6 +68,8 @@ const DEFAULTS: Settings = {
   limitMode: "off",
   limitPx: 1920,
   folder: "",
+  pasteWidth: 0,
+  pasteRow: true,
   thumbs: true,
   lastSeenVersion: "",
 };
@@ -112,6 +118,8 @@ export default class GogogaImage extends Plugin {
       localize: () => this.settings.localize,
       convert: () => this.convertOpts(),
       folder: () => this.settings.folder,
+      width: () => this.settings.pasteWidth,
+      row: () => this.settings.pasteRow,
     };
     this.pasteOpts = po;
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));
@@ -130,6 +138,16 @@ export default class GogogaImage extends Plugin {
     this.addCommand({ id: "open-library", name: t.cmdLibrary, callback: () => void this.openLibrary() });
     this.addCommand({ id: "batch-process", name: t.cmdBatch, callback: () => this.openBatch() });
     this.addCommand({
+      id: "note-images",
+      name: t.cmdNoteImages,
+      checkCallback: (checking) => {
+        const f = this.noteForLibrary();
+        if (!f) return false;
+        if (!checking) void this.openLibrary().then((v) => v?.showNote(f));
+        return true;
+      },
+    });
+    this.addCommand({
       id: "insert-from-library",
       name: t.cmdInsert,
       editorCheckCallback: (checking, _editor, ctx) => {
@@ -138,7 +156,7 @@ export default class GogogaImage extends Plugin {
         return true;
       },
     });
-    this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, { convertOpts: () => this.convertOpts(), lastMarkdown: () => this.markdownForInsert() }));
+    this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, { convertOpts: () => this.convertOpts(), lastMarkdown: () => this.markdownForInsert(), lastNote: () => this.noteForLibrary() }));
     this.addRibbonIcon("images", t.libraryTitle, () => void this.openLibrary());
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -224,6 +242,18 @@ export default class GogogaImage extends Plugin {
     return v;
   }
 
+  /** 图片库「本篇笔记」用哪篇：前台的笔记，否则最近用过的（没加载的标签页从视图状态里读） */
+  noteForLibrary(): TFile | null {
+    const v = this.app.workspace.getActiveViewOfType(MarkdownView) ?? (this.lastMd?.leaf.view === this.lastMd ? this.lastMd : null);
+    if (v?.file) return v.file;
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const p = (leaf.getViewState().state as { file?: unknown } | undefined)?.file;
+      const f = typeof p === "string" ? this.app.vault.getAbstractFileByPath(p) : null;
+      if (f instanceof TFile) return f;
+    }
+    return null;
+  }
+
   /** 批量处理：有开着的笔记默认处理这篇的图 */
   openBatch(): BatchModal {
     const m = new BatchModal(this.app, this.convertOpts(), null, this.noteForBatch());
@@ -291,7 +321,7 @@ class ImageSettingTab extends PluginSettingTab {
     const el = this.containerEl;
     el.empty();
     const s = this.plugin.settings;
-    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "paste" | "conflictCheck" | "localize" | "thumbs") =>
+    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow") =>
       new Setting(el)
         .setName(name)
         .setDesc(desc)
@@ -332,6 +362,23 @@ class ImageSettingTab extends PluginSettingTab {
             await this.plugin.saveData(s);
           }),
       );
+    new Setting(el)
+      .setName(t.settingsPasteWidth)
+      .setDesc(t.settingsPasteWidthDesc)
+      .setClass("ggi-set-paste-width")
+      .addText((tx) => {
+        tx.inputEl.type = "number";
+        tx.inputEl.min = "0";
+        tx.setPlaceholder(t.settingsPasteWidthPlaceholder)
+          .setValue(s.pasteWidth > 0 ? String(s.pasteWidth) : "")
+          .onChange(async (v) => {
+            const n = Math.round(Number(v.trim() || 0));
+            if (!(n >= 0)) return;
+            s.pasteWidth = n >= 16 ? Math.min(n, 9999) : 0;
+            await this.plugin.saveData(s);
+          });
+      });
+    toggle(t.settingsPasteRow, t.settingsPasteRowDesc, "pasteRow");
     toggle(t.settingsLocalize, t.settingsLocalizeDesc, "localize");
     const save = (): Promise<void> => this.plugin.saveData(s);
     const lossyRow = new Setting(el);

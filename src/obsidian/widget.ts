@@ -6,11 +6,11 @@
 import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, setTooltip, type TFile } from "obsidian";
-import { type Align, editMeta, applyEdits, findBlocks, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
+import { type Align, editMeta, applyEdits, findBlocks, toExpanded, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
 import { type Gallery, openImageViewer } from "../core/image-viewer";
 import { joinRow, MAX_ROW, moveTo, removeImg, type Side, splitOut } from "../core/ops";
 import { t } from "../i18n";
-import type { BlockPos, Selected } from "./live-preview";
+import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
 import { imgFile, imgSrc } from "./render";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
 import { EditModal, savedNotice } from "./edit-modal";
@@ -36,11 +36,9 @@ function roots(view: EditorView): HTMLElement[] {
   return Array.from(view.contentDOM.querySelectorAll<HTMLElement>(":scope > .ggi-lp, :scope > .cm-line .ggi-lp-list"));
 }
 
+/** 按块算的行（同一行挨着的几张图展开成并排）；写回由 write 换算回原文 */
 function docLines(view: EditorView): string[] {
-  const out: string[] = [];
-  const doc = view.state.doc;
-  for (let i = 1; i <= doc.lines; i++) out.push(doc.line(i).text);
-  return out;
+  return expanded(view.state.doc).lines;
 }
 
 const DRAG_START = 6;
@@ -386,7 +384,7 @@ export class WidgetHost {
     // 落在块中间就挪到块边上
     const inBlock = this.blocksOf(view).find((b) => line.from > b.from && line.from <= b.to);
     if (inBlock) line = doc.lineAt(inBlock.to < doc.length ? inBlock.to + 1 : inBlock.to);
-    const at = line.number - 1;
+    const at = toExpanded(expanded(doc), line.number - 1);
     const whole = src.block.imgs.length === 1;
     const last = src.block.metaLine ?? src.block.end - 1;
     if (whole && at >= src.block.start && at <= last + 1) return null;
@@ -648,7 +646,7 @@ export class WidgetHost {
     if (i < 0) return;
     const b = findBlocks(before).find((x) => i >= x.start && i < x.end);
     if (!b) return;
-    const from = view.state.doc.line(b.start + 1).from;
+    const from = docLine(view.state.doc, b.start).from;
     this.b.write(view, before, removeImg(before, b.start, i - b.start), { anchor: from });
   }
 
