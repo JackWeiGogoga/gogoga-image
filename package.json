@@ -1,6 +1,6 @@
 {
   "name": "gogoga-image",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "飞书 / Notion 式的 Obsidian 图片排版：对齐、环绕、题注、多图并排，文件仍是标准 Markdown 图片。",
   "private": true,
   "type": "module",

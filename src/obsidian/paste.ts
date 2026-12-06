@@ -7,7 +7,7 @@
 import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { extOfMime, pickName, renderFolder } from "../core/naming";
-import { pastedLines } from "../core/insert";
+import { joinPasted, pastedLines } from "../core/insert";
 import type { ConvertOpts } from "../core/convert";
 import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
 import { t } from "../i18n";
@@ -83,11 +83,11 @@ export function handleFiles(o: PasteOpts, evt: ClipboardEvent | DragEvent, dt: D
       editor.setCursor(editor.offsetToPos(upper ? line.from : line.to));
     }
   }
-  void saveAll(o, files, editor, note);
+  void saveAll(o, files, editor, note, evt instanceof ClipboardEvent);
   return true;
 }
 
-async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile): Promise<void> {
+async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile, paste = false): Promise<void> {
   const { app } = o;
   const links: string[] = [];
   const date = new Date();
@@ -101,6 +101,23 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile)
     }
   }
   if (links.length === 0) return;
+  // 粘贴（不是拖入）时光标就在一块图片下面：并进那一块，接着排（设置里「几张一起粘贴时并排」开着时）
+  if (paste && (o.row?.() ?? false) && !editor.somethingSelected()) {
+    const at = editor.getCursor();
+    const text = editor.getValue();
+    const rec = lastPaste.get(editor);
+    const still = rec && rec.text === text && rec.line === at.line && rec.ch === at.ch ? rec.last : undefined;
+    const j = joinPasted(text.split("\n"), at.line, at.ch, links, still);
+    if (j) {
+      const last = j.lines[j.lines.length - 1];
+      editor.transaction({
+        changes: [{ from: { line: j.from, ch: 0 }, to: { line: j.to, ch: editor.getLine(j.to).length }, text: j.lines.join("\n") }],
+        selection: { from: { line: j.from + j.lines.length - 1, ch: last.length } },
+      });
+      remember(editor, j.from + j.lines.length - 1);
+      return;
+    }
+  }
   // 链接单独占一行：光标前后有字就各补一个换行
   const from = editor.getCursor("from");
   const to = editor.getCursor("to");
@@ -109,6 +126,14 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile)
   const lines = pastedLines(links, { width: o.width?.() ?? 0, row: o.row?.() ?? false });
   const text = (before.trim() ? "\n" : "") + lines.join("\n") + (after.trim() ? "\n" : "");
   editor.replaceSelection(text);
+  remember(editor, from.line + (before.trim() ? 1 : 0) + lines.length - 1);
+}
+
+/** 刚粘完：记下笔记内容、光标（实时预览会把光标挪出图片块）和这块的最后一行，下次粘贴时笔记和光标都没动就并进这块 */
+const lastPaste = new WeakMap<Editor, { text: string; line: number; ch: number; last: number }>();
+function remember(editor: Editor, last: number): void {
+  const at = editor.getCursor();
+  lastPaste.set(editor, { text: editor.getValue(), line: at.line, ch: at.ch, last });
 }
 
 /* ---------- 网络图片转存 ---------- */

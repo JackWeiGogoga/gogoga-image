@@ -3,7 +3,7 @@
  * 2～4 张排成一行并排；更多的排成一块多行拼图（每行最多 4 张，尽量平均）。题注是整块的。
  */
 
-import { type Align, chunkRows, MAX_GRID, type Meta, parseImgLine, renderImg, type Wrap, writeMeta } from "./blocks";
+import { type Align, chunkRows, expandInline, findBlocks, lastLine, MAX_GRID, type Meta, parseImgLine, renderImg, type Wrap, writeMeta } from "./blocks";
 
 export interface InsertOpts {
   a?: Align;
@@ -47,4 +47,51 @@ export function pastedLines(links: string[], o: { width: number; row: boolean })
     return img ? renderImg({ ...img, width: o.width, height: undefined }) : l;
   }) : links;
   return o.row && sized.length >= 2 ? buildInsert(sized, {}) : sized;
+}
+
+/**
+ * 接着粘贴的图片并进上面那块（用户反馈：粘完第一张，再粘的第 2、3 张自动和它并排）。
+ * 光标在一块图片的最后一行末尾（刚粘完图就停在这里），或在紧挨着它下面的空行上：返回把这块改写成什么。
+ * 一行满 4 张再粘就另起一行（成多行拼图），一块最多 MAX_GRID 张；环绕的、列表图、同一行写的几张不并。
+ * last：刚粘完、笔记和光标都没动过时，刚粘的那块最后一行（实时预览里光标会被挪出块）。
+ * 不并返回 null。行号都是原文的（from～to 两行都含）。
+ */
+export function joinPasted(real: string[], line: number, ch: number, links: string[], last?: number): { from: number; to: number; lines: string[] } | null {
+  if (links.length === 0 || line < 0 || line >= real.length) return null;
+  const cur = real[line];
+  let target: number;
+  // 刚粘完、光标没动过（实时预览里光标会被挪出图片块）：就是刚粘的那一块
+  if (last !== undefined) target = last;
+  else if (cur.trim() === "") target = line - 1;
+  else if (ch >= cur.length) target = line;
+  else return null;
+  if (target < 0 || target >= real.length) return null;
+  const ex = expandInline(real);
+  const b = findBlocks(ex.lines).find((x) => ex.map[lastLine(x)] === target);
+  if (!b || b.list || b.meta.wrap) return null;
+  const start = ex.map[b.start];
+  // 同一行挨着写的几张（展开出来的）：不动
+  for (let k = b.start + 1; k <= lastLine(b); k++) if (ex.map[k] === ex.map[k - 1]) return null;
+  const n0 = b.imgs.length;
+  const n = n0 + links.length;
+  if (n > MAX_GRID) return null;
+  const meta: Meta = { ...b.meta };
+  const rows = meta.rows ? [...meta.rows] : [n0];
+  for (let i = 0; i < links.length; i++) {
+    if (rows[rows.length - 1] < ROW_MAX) rows[rows.length - 1]++;
+    else rows.push(1);
+  }
+  // 单张图的题注是这张图的：并排后挪到它自己那一格下面
+  if (n0 === 1 && meta.cap) {
+    meta.caps = [meta.cap];
+    delete meta.cap;
+  }
+  if (meta.caps) meta.caps = [...meta.caps, ...links.map(() => "")];
+  meta.row = n;
+  if (rows.length > 1) meta.rows = rows;
+  else delete meta.rows;
+  delete meta.cols;
+  const text = writeMeta(meta);
+  if (text === null) return null;
+  return { from: start, to: target, lines: [...b.imgs.map((i) => i.raw), ...links, text] };
 }

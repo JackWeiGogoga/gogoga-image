@@ -4,6 +4,11 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
+### 新增
+- 接着粘贴的图片自动和上面的并排（用户反馈）。刚粘完一张图，或者光标在一块图片的末尾、紧挨着它下面的空行上，再粘贴的图会并进这一块，一行最多 4 张，满了另起一行排成拼图。想单独放一张，空一行或者在文字里粘就行。拖入的图片、环绕的图片不并。跟着设置里的「一次粘贴几张时排成并排」开关。⌘Z 只撤回最后这次粘贴。
+
 ## [0.7.0] - 2026-12-06
 
 ### 新增
@@ -112,7 +117,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...HEAD
+[0.8.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0

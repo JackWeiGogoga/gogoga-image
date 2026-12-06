@@ -4,6 +4,11 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
+### Added
+- Paste images one after another and they join the same block (user feedback). Right after pasting an image, or with the cursor at the end of an image block or on the empty line right below it, the next pasted image goes next to it, up to 4 per row and then on a new row of a grid. Leave an empty line, or put the cursor in a paragraph, to paste an image on its own. Dropped images and wrapped images are not joined. Follows the "Put several pasted images side by side" setting. ⌘Z undoes just the last paste.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added
@@ -112,7 +117,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...HEAD
+[0.8.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0
