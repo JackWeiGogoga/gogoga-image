@@ -217,3 +217,48 @@ async function replaceLinks(app: App, note: TFile, done: Map<string, TFile>): Pr
     return out + text.slice(at);
   });
 }
+
+/* ---------- 「插入附件」命令 ---------- */
+
+type SaveAttachment = (name: string, ext: string, data: ArrayBuffer) => Promise<TFile>;
+type EditorCallback = (...args: unknown[]) => unknown;
+const ATTACH_WINDOW = 10 * 60 * 1000;
+
+/**
+ * Obsidian 的「插入附件」（电脑上的命令、手机工具栏的附件按钮、安卓的拍照）选好文件后调 app.saveAttachment 存文件，
+ * 不经过 editor-paste / editor-drop，所以以前不改名、不转格式（用户反馈）。
+ * 这个命令执行后的一段时间里（选文件可能要一会儿），图片交给 saveImage：和粘贴一样转格式、按模板命名、放进保存文件夹；
+ * 别的文件、别的时候照旧走 Obsidian。返回卸载函数。
+ */
+export function hookAttachCommand(o: PasteOpts): () => void {
+  const app = o.app as App & { saveAttachment?: SaveAttachment; commands?: { commands?: Record<string, { editorCallback?: EditorCallback }> } };
+  const cmd = app.commands?.commands?.["editor:attach-file"];
+  const origCb = cmd?.editorCallback;
+  const origSave = app.saveAttachment;
+  if (!cmd || !origCb || typeof origSave !== "function") return () => {};
+  let until = 0;
+  const cb: EditorCallback = function (this: unknown, ...args: unknown[]) {
+    until = Date.now() + ATTACH_WINDOW;
+    return origCb.apply(this, args);
+  };
+  const save: SaveAttachment = async function (this: unknown, name, ext, data) {
+    const note = app.workspace.getActiveFile();
+    const m = IMG_NAME.exec(`x.${ext}`);
+    if (Date.now() < until && o.enabled() && note && note.extension === "md" && m) {
+      const raw = m[1].toLowerCase().replace("jpeg", "jpg").replace("tiff", "tif").replace("heif", "heic");
+      try {
+        return await saveImage(o, new Uint8Array(data), raw, name, note, new Date());
+      } catch (err) {
+        console.error("[gogoga-image] attach failed", err);
+        new Notice(t.pasteFailed + String((err as Error)?.message ?? err));
+      }
+    }
+    return origSave.call(this, name, ext, data);
+  };
+  cmd.editorCallback = cb;
+  app.saveAttachment = save;
+  return () => {
+    if (cmd.editorCallback === cb) cmd.editorCallback = origCb;
+    if (app.saveAttachment === save) app.saveAttachment = origSave;
+  };
+}

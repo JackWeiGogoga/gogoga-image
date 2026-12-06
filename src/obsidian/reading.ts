@@ -42,7 +42,9 @@ export function readingProcessor(host: ReadingHost) {
     for (const b of blocks) {
       if (b.meta.wrap && wrapEnd(lines, b) === ls) el.addClass("ggi-clear");
     }
-    const mine = blocks.filter((b) => b.metaLine !== null && b.start >= ls && b.end - 1 <= le);
+    // 这一段里有图的块。块的几张图被空行隔成好几段时（Linter 之类的格式化工具，图片 #2）：
+    // 第一张所在的那一段画整块（别的段里的图自己画），后面几段里属于它的图摘掉
+    const mine = blocks.filter((b) => b.metaLine !== null && b.start <= le && b.end - 1 >= ls);
     if (mine.length === 0) return;
     const p = el.querySelector(":scope > p");
     if (!p) return;
@@ -53,27 +55,26 @@ export function readingProcessor(host: ReadingHost) {
     // 段落末尾那几张图对应这几行（段落前面可能还有带图的文字行，那些图不在 embeds 末尾之外）
     const offset = embeds.length - paraImgLines.length;
     for (const b of mine) {
-      const nodes: HTMLElement[] = [];
+      const nodes: (HTMLElement | undefined)[] = [];
+      let here = 0;
       for (let line = b.start; line < b.end; line++) {
         const idx = paraImgLines.findIndex((x) => x.k === line);
-        if (idx >= 0) nodes.push(embeds[offset + idx]);
+        if (idx >= 0) {
+          nodes[line - b.start] = embeds[offset + idx];
+          here++;
+        }
       }
-      if (nodes.length !== b.imgs.length) continue;
-      replaceIn(p, b, nodes, host.app, ctx.sourcePath);
+      if (here !== Math.min(b.end - 1, le) - Math.max(b.start, ls) + 1) continue;
+      if (b.start >= ls) replaceIn(p, b, nodes, host.app, ctx.sourcePath);
+      else detach(nodes);
     }
     tidyParagraph(p);
   };
 }
 
 /** 这几张图从段落里摘出来（连同前后的换行），放进我们画的块，块放在段落后面 */
-function replaceIn(p: Element, b: Block, nodes: HTMLElement[], app: App, sourcePath: string): HTMLElement {
-  for (const n of nodes) {
-    const prev = n.previousSibling;
-    if (prev?.instanceOf(HTMLBRElement)) prev.remove();
-    const next = n.nextSibling;
-    if (next?.instanceOf(HTMLBRElement) && nodes.includes(next.nextSibling as HTMLElement)) next.remove();
-    n.remove();
-  }
+function replaceIn(p: Element, b: Block, nodes: (HTMLElement | undefined)[], app: App, sourcePath: string): HTMLElement {
+  detach(nodes);
   const box = createDiv();
   renderBlock(box, b, { app, sourcePath, reuse: nodes });
   // 同一段落里有好几块时按顺序排在后面
@@ -82,6 +83,18 @@ function replaceIn(p: Element, b: Block, nodes: HTMLElement[], app: App, sourceP
   box.addClass("ggi-placed");
   at.after(box);
   return box;
+}
+
+/** 把这几张图从段落里摘出来（连同前后的换行） */
+function detach(nodes: (HTMLElement | undefined)[]): void {
+  for (const n of nodes) {
+    if (!n) continue;
+    const prev = n.previousSibling;
+    if (prev?.instanceOf(HTMLBRElement)) prev.remove();
+    const next = n.nextSibling;
+    if (next?.instanceOf(HTMLBRElement) && nodes.includes(next.nextSibling as HTMLElement)) next.remove();
+    n.remove();
+  }
 }
 
 /** 段落摘空了（只剩空白、换行）就去掉 */
@@ -174,12 +187,13 @@ async function exportBlocks(host: ReadingHost, el: HTMLElement, ctx: MarkdownPos
       nodes.push(cands[k]);
       j = k + 1;
     }
-    if (b.metaLine !== null && nodes.every((n) => n.parentElement === nodes[0].parentElement)) found.push({ b, nodes });
+    // 几张图可能被空行隔成了几段（Linter 之类的格式化工具）：整块放在第一段后面，别的段摘空就去掉
+    if (b.metaLine !== null) found.push({ b, nodes });
   }
   const paras = new Set<Element>();
   for (const { b, nodes } of found) {
     const p = nodes[0].parentElement!;
-    paras.add(p);
+    for (const n of nodes) paras.add(n.parentElement!);
     const box = replaceIn(p, b, nodes, host.app, ctx.sourcePath);
     if (b.meta.wrap) clearAfter(box, b, el);
   }

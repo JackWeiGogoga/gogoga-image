@@ -46,7 +46,7 @@ export interface RenderOpts {
   /** 笔记路径：解析相对链接、同名文件 */
   sourcePath: string;
   /** 阅读视图：用 Obsidian 已经画好的图片元素（点开放大、右键菜单都是它的），一张图一个 */
-  reuse?: HTMLElement[];
+  reuse?: (HTMLElement | undefined)[];
   /** 实时预览：大图先显示缩略图 */
   thumbs?: boolean;
 }

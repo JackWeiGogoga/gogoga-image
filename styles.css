@@ -74,6 +74,7 @@
 .ggi-wrap-left .ggi-toolbar { left: 0; transform: none; }
 .ggi-wrap-right .ggi-toolbar { left: auto; right: 0; transform: none; }
 .ggi-toolbar.is-below { bottom: auto; top: calc(100% + 8px); }
+.ggi-toolbar.is-at-cell { bottom: auto; right: auto; transform: none; }
 .ggi-toolbar > button.ggi-tb-btn { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
 .ggi-toolbar > button.ggi-tb-btn.is-active { color: var(--interactive-accent); background: var(--background-modifier-hover); }
 .ggi-toolbar > button.ggi-tb-btn svg { width: 16px; height: 16px; }
@@ -181,6 +182,11 @@
 .ggi-an-canvas { touch-action: none; cursor: crosshair; }
 .ggi-an-canvas[data-tool="select"] { cursor: default; }
 .ggi-an-canvas[data-tool="text"] { cursor: text; }
+.ggi-an-canvas.is-panning { cursor: grab; }
+.ggi-an-canvas.is-grabbing { cursor: grabbing; }
+.ggi-ed-wrap.is-zoomed { overflow: hidden; }
+.ggi-annot button.ggi-an-zoom-pct { min-width: 3.6em; padding: 0 6px; height: auto; background: transparent; box-shadow: none; border: none; color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ggi-annot button.ggi-an-zoom-pct:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .ggi-an-dot { width: var(--d); height: var(--d); border-radius: 50%; background: var(--text-normal); }
 .ggi-an-text { position: absolute; z-index: 2; min-width: 40px; margin: 0; padding: 0; border: 1px dashed var(--interactive-accent); border-radius: 2px; background: rgba(255, 255, 255, 0.15); font-weight: 600; line-height: 1.3; resize: none; overflow: hidden; white-space: pre; box-shadow: none; }
 .is-phone .ggi-ed-bar { flex-wrap: nowrap; overflow-x: auto; }

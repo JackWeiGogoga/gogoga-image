@@ -4,6 +4,16 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+### Added
+- Zoom while annotating (user feedback). Small images were hard to draw on precisely, and large ones were shrunk too far to see. Zoom with ⌘/Ctrl + scroll or a trackpad pinch (centered on the pointer), ⌘+ / ⌘- / ⌘0, or the zoom buttons in the toolbar; click the percentage to fit the window again. When zoomed in, scroll or hold Space and drag to move around (middle-button drag works too). On a phone, pinch with two fingers to zoom and drag with two fingers to move; one finger still draws. Zooming only changes the view: line widths, text size and the saved image stay the same.
+
+### Fixed
+- In a row or grid, clicking the 2nd or 3rd image still showed the toolbar over the first image, so it looked like you were editing the first one (user feedback). The toolbar now sits above the image you clicked, and in a grid above that image's row.
+- Images added with Obsidian's **Insert attachment** (the command, or the attachment button in the phone toolbar) weren't renamed by the template or converted, unlike pasted or dropped images (user feedback). They now get the same naming, format conversion and save folder as pasted images. Other files are left as they are.
+- After formatting a note with Linter, wrap, alignment, captions and rows stopped working ([#2](https://github.com/JackWeiGogoga/gogoga-image/issues/2)). Linter's "Paragraph blank lines" rule puts an empty line between every two lines, which separated the `<!-- gogoga-image -->` comment from its image and the images of a row from each other. Images and their comment separated only by empty lines now still count as one block, in the editor, reading view and PDF export. Opening the note doesn't change it; when you change that block's layout, its lines are joined back together.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
@@ -102,7 +112,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...HEAD
+[0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...0.4.0

@@ -355,11 +355,44 @@ export function splitInline(text: string): string[] | null {
   return out.length >= 2 ? out : null;
 }
 
+/**
+ * 格式化工具（Linter 的「段落间空行」）会在每行之间插空行，图片和下面的注释、并排的几张图就分开了（图片 #2）。
+ * 注释往上数它要管的几张图，中间只隔着空行的：这些空行在展开后的行里去掉，读起来和紧挨着一样。
+ * 隔着文字、列表图、别的注释就不算；注释上面没有图也不算。
+ */
+function looseBlanks(lines: string[], skip: boolean[]): Set<number> {
+  const drop = new Set<number>();
+  for (let i = 0; i < lines.length; i++) {
+    if (skip[i] || !lines[i].startsWith(META_PREFIX)) continue;
+    const meta = parseMeta(lines[i]);
+    if (!meta) continue;
+    const want = meta.row ?? 1;
+    const blanks: number[] = [];
+    let got = 0;
+    let keep = 0;
+    for (let j = i - 1; j >= 0 && got < want; j--) {
+      if (skip[j]) break;
+      if (lines[j].trim() === "") {
+        blanks.push(j);
+        continue;
+      }
+      const img = parseImgLine(lines[j], j);
+      if (!img || img.prefix) break;
+      got++;
+      keep = blanks.length;
+    }
+    for (const b of blanks.slice(0, keep)) drop.add(b);
+  }
+  return drop;
+}
+
 export function expandInline(lines: string[]): Expanded {
   const skip = skipMask(lines);
+  const drop = looseBlanks(lines, skip);
   const out: string[] = [];
   const map: number[] = [];
   lines.forEach((t, i) => {
+    if (drop.has(i)) return;
     const parts = skip[i] ? null : splitInline(t);
     if (!parts) {
       out.push(t);

@@ -39,7 +39,21 @@ export class AnnotateModal extends Modal {
   private tool: Tool = "rect";
   private sel = -1;
   private draft: Shape | null = null;
+  /** 显示比例：一个图片像素占几个屏幕像素 */
   private scale = 1;
+  /** 放大后图片左上角相对画布的位置（屏幕像素，≤ 0）；没放大时是 0 */
+  private ox = 0;
+  private oy = 0;
+  /** 刚好装进窗口的比例；scale 等于它时窗口变大小跟着重算 */
+  private fitScale = 1;
+  private fitted = true;
+  /** 按住空格：拖动是挪画面 */
+  private spaceDown = false;
+  /** 正在进行的单指 / 鼠标操作：第二根手指放上来时取消它 */
+  private gesture: { cancel: () => void } | null = null;
+  private touches = new Map<number, Pt>();
+  private pinch: { d0: number; s0: number; p: Pt } | null = null;
+  private zoomLabel!: HTMLElement;
   private srcFile: TFile | null = null;
   /** 改的是已经标注过的图：保存时覆盖它 */
   private target: TFile | null = null;
@@ -113,12 +127,20 @@ export class AnnotateModal extends Modal {
     this.undoBtn = btn(bar, "undo-2", t.undo, () => this.undo());
     this.redoBtn = btn(bar, "redo-2", t.redo, () => this.redo());
     this.delBtn = btn(bar, "trash-2", t.remove, () => this.deleteSel());
+    bar.createDiv({ cls: "ggi-tb-sep" });
+    btn(bar, "zoom-out", `${t.zoomOut} (${Platform.isMacOS ? "⌘" : "Ctrl+"}-)`, () => this.zoomBy(1 / 1.5), "ggi-an-zoom-out");
+    this.zoomLabel = bar.createEl("button", { cls: "ggi-an-zoom-pct", attr: { type: "button", "aria-label": t.zoomFit } });
+    setTooltip(this.zoomLabel, `${t.zoomFit} (${Platform.isMacOS ? "⌘" : "Ctrl+"}0)`);
+    this.zoomLabel.addEventListener("click", () => this.zoomFit());
+    btn(bar, "zoom-in", `${t.zoomIn} (${Platform.isMacOS ? "⌘" : "Ctrl+"}+)`, () => this.zoomBy(1.5), "ggi-an-zoom-in");
 
     const stage = c.createDiv({ cls: "ggi-ed-stage" });
     this.wrap = stage.createDiv({ cls: "ggi-ed-wrap" });
     this.canvas = this.wrap.createEl("canvas", { cls: "ggi-ed-canvas ggi-an-canvas" });
     this.canvas.addEventListener("pointerdown", (e) => this.onDown(e));
     this.canvas.addEventListener("dblclick", (e) => this.onDbl(e));
+    // 触控板双指捏合（带 ctrl 的滚轮）、⌘ / Ctrl + 滚轮：放大缩小；放大后普通滚轮挪画面
+    stage.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
 
     const foot = c.createDiv({ cls: "ggi-ed-foot" });
     foot.createDiv({ cls: "ggi-ed-size", text: t.annotHint });
@@ -128,6 +150,12 @@ export class AnnotateModal extends Modal {
     save.addEventListener("click", () => void this.save());
 
     this.modalEl.addEventListener("keydown", (e) => this.onKey(e), true);
+    this.modalEl.addEventListener("keyup", (e) => {
+      if (e.key === " ") {
+        this.spaceDown = false;
+        this.canvas.removeClass("is-panning");
+      }
+    }, true);
     window.addEventListener("resize", this.onResize);
     this.refreshBar();
     void this.load();
@@ -159,8 +187,8 @@ export class AnnotateModal extends Modal {
   }
 
   /** 测试用 */
-  state(): { shapes: Shape[]; tool: Tool; sel: number; scale: number; target: string | null; src: string | null; hi: number; n: number } {
-    return { shapes: this.shapes, tool: this.tool, sel: this.sel, scale: this.scale, target: this.target?.path ?? null, src: this.srcFile?.path ?? null, hi: this.hi, n: this.history.length };
+  state(): { shapes: Shape[]; tool: Tool; sel: number; scale: number; ox: number; oy: number; fit: number; target: string | null; src: string | null; hi: number; n: number } {
+    return { shapes: this.shapes, tool: this.tool, sel: this.sel, scale: this.scale, ox: this.ox, oy: this.oy, fit: this.fitScale, target: this.target?.path ?? null, src: this.srcFile?.path ?? null, hi: this.hi, n: this.history.length };
   }
 
   private async load(): Promise<void> {
@@ -315,14 +343,44 @@ export class AnnotateModal extends Modal {
 
   /* ---------- 画 ---------- */
 
+  /** 画布能占的地方（舞台四周留 12px） */
+  private room(): { w: number; h: number } {
+    const stage = this.wrap.parentElement!;
+    return { w: Math.max(50, stage.clientWidth - 24), h: Math.max(50, stage.clientHeight - 24) };
+  }
+
+  /** 最大放大：一个图片像素 8 个屏幕像素；图片本来就放得很大时不小于刚好装进窗口 */
+  private maxScale(): number {
+    return Math.max(8, this.fitScale);
+  }
+
+  /**
+   * 窗口大小变了、或者刚打开：重算刚好装进窗口的比例。没放大过就跟着它；放大过的保持比例，
+   * 只是比新的「装进窗口」还小时回到装进窗口
+   */
   private layout(): void {
     if (!this.base) return;
-    const stage = this.wrap.parentElement!;
-    const sw = Math.max(50, stage.clientWidth - 24);
-    const sh = Math.max(50, stage.clientHeight - 24);
-    this.scale = Math.min(sw / this.W, sh / this.H, 2);
-    const dw = Math.round(this.W * this.scale);
-    const dh = Math.round(this.H * this.scale);
+    const { w, h } = this.room();
+    this.fitScale = Math.min(w / this.W, h / this.H, 2);
+    if (this.fitted || this.scale < this.fitScale) {
+      this.scale = this.fitScale;
+      this.fitted = true;
+    }
+    this.applyView();
+  }
+
+  /**
+   * 画布大小 = 图片显示大小，但不超过窗口；放大后超出的部分靠 ox / oy 挪着看（只画看得见的这一块，大图放大也不会建超大的画布）
+   */
+  private applyView(): void {
+    if (!this.base) return;
+    const room = this.room();
+    const iw = this.W * this.scale;
+    const ih = this.H * this.scale;
+    const dw = Math.round(Math.min(iw, room.w));
+    const dh = Math.round(Math.min(ih, room.h));
+    this.ox = Math.min(0, Math.max(dw - iw, this.ox));
+    this.oy = Math.min(0, Math.max(dh - ih, this.oy));
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(dw * dpr);
     this.canvas.height = Math.round(dh * dpr);
@@ -330,7 +388,143 @@ export class AnnotateModal extends Modal {
     this.canvas.style.height = `${dh}px`;
     this.wrap.style.width = `${dw}px`;
     this.wrap.style.height = `${dh}px`;
+    this.wrap.toggleClass("is-zoomed", !this.fitted);
+    if (this.zoomLabel) this.zoomLabel.setText(`${Math.round(this.scale * 100)}%`);
+    this.placeTextBox();
     this.render();
+  }
+
+  /* ---------- 放大缩小、挪画面 ---------- */
+
+  /** 按比例放大缩小，(cx, cy) 是屏幕上不动的那一点；不给就是画布中间 */
+  private zoomTo(next: number, cx?: number, cy?: number): void {
+    if (!this.base) return;
+    const s = Math.min(this.maxScale(), Math.max(this.fitScale, next));
+    const r = this.canvas.getBoundingClientRect();
+    const ax = cx ?? r.left + r.width / 2;
+    const ay = cy ?? r.top + r.height / 2;
+    const p = { x: (ax - r.left - this.ox) / this.scale, y: (ay - r.top - this.oy) / this.scale };
+    this.placeAt(p, ax, ay, s);
+  }
+
+  /** 让图片上的 p 点落在屏幕的 (ax, ay)，比例换成 s */
+  private placeAt(p: Pt, ax: number, ay: number, s: number): void {
+    this.scale = s;
+    this.fitted = Math.abs(s - this.fitScale) < 1e-6;
+    // 新画布的大小和位置（舞台里居中）：先算出来，再定偏移
+    const stage = this.wrap.parentElement!.getBoundingClientRect();
+    const room = this.room();
+    const dw = Math.round(Math.min(this.W * s, room.w));
+    const dh = Math.round(Math.min(this.H * s, room.h));
+    const left = stage.left + (stage.width - dw) / 2;
+    const top = stage.top + (stage.height - dh) / 2;
+    this.ox = ax - left - p.x * s;
+    this.oy = ay - top - p.y * s;
+    this.applyView();
+  }
+
+  private zoomBy(f: number, cx?: number, cy?: number): void {
+    this.zoomTo(this.scale * f, cx, cy);
+  }
+
+  private zoomFit(): void {
+    this.fitted = true;
+    this.scale = this.fitScale;
+    this.ox = 0;
+    this.oy = 0;
+    this.applyView();
+  }
+
+  private panBy(dx: number, dy: number): void {
+    this.ox += dx;
+    this.oy += dy;
+    this.applyView();
+  }
+
+  private onWheel(e: WheelEvent): void {
+    if (!this.base) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      // 触控板捏合给的 deltaY 小而密，鼠标滚轮一格大：都按指数换算，一格约 1.2 倍
+      const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      this.zoomBy(Math.exp(-Math.max(-100, Math.min(100, d)) * 0.0018), e.clientX, e.clientY);
+      return;
+    }
+    if (this.fitted) return;
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 33 : 1;
+    // Shift + 滚轮横着挪（鼠标没有横向滚轮）
+    if (e.shiftKey && !e.deltaX) this.panBy(-e.deltaY * k, 0);
+    else this.panBy(-e.deltaX * k, -e.deltaY * k);
+  }
+
+  /** 按住空格、按中键拖：挪画面 */
+  private startPan(e: PointerEvent): void {
+    const c = this.canvas;
+    let x = e.clientX;
+    let y = e.clientY;
+    c.setPointerCapture(e.pointerId);
+    c.addClass("is-grabbing");
+    const move = (ev: PointerEvent): void => {
+      this.panBy(ev.clientX - x, ev.clientY - y);
+      x = ev.clientX;
+      y = ev.clientY;
+    };
+    const up = (): void => {
+      c.removeEventListener("pointermove", move);
+      c.removeEventListener("pointerup", up);
+      c.removeEventListener("pointercancel", up);
+      c.removeClass("is-grabbing");
+    };
+    c.addEventListener("pointermove", move);
+    c.addEventListener("pointerup", up);
+    c.addEventListener("pointercancel", up);
+  }
+
+  /** 手指：一根是画，第二根放上来就取消正在画的，改成两指缩放、挪画面 */
+  private touchDown(e: PointerEvent): boolean {
+    this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const c = this.canvas;
+    if (this.touches.size === 1) {
+      const end = (ev: PointerEvent): void => {
+        if (!this.touches.has(ev.pointerId)) return;
+        this.touches.delete(ev.pointerId);
+        if (this.touches.size < 2) this.pinch = null;
+        if (this.touches.size === 0) {
+          c.removeEventListener("pointermove", mv);
+          c.removeEventListener("pointerup", end);
+          c.removeEventListener("pointercancel", end);
+        }
+      };
+      const mv = (ev: PointerEvent): void => {
+        if (!this.touches.has(ev.pointerId)) return;
+        this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (this.pinch && this.touches.size >= 2) this.pinchMove();
+      };
+      c.addEventListener("pointermove", mv);
+      c.addEventListener("pointerup", end);
+      c.addEventListener("pointercancel", end);
+      return false;
+    }
+    // 第二根手指：取消第一根正在画 / 拖的，开始捏合
+    this.gesture?.cancel();
+    this.gesture = null;
+    c.setPointerCapture(e.pointerId);
+    const [a, b] = [...this.touches.values()];
+    const r = this.canvas.getBoundingClientRect();
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    this.pinch = { d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), s0: this.scale, p: { x: (mx - r.left - this.ox) / this.scale, y: (my - r.top - this.oy) / this.scale } };
+    return true;
+  }
+
+  private pinchMove(): void {
+    const pin = this.pinch;
+    if (!pin) return;
+    const [a, b] = [...this.touches.values()];
+    const d = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+    const s = Math.min(this.maxScale(), Math.max(this.fitScale, (pin.s0 * d) / pin.d0));
+    this.placeAt(pin.p, (a.x + b.x) / 2, (a.y + b.y) / 2, s);
   }
 
   private readonly measure = (s: TextShape): { w: number; h: number } => {
@@ -350,7 +544,7 @@ export class AnnotateModal extends Modal {
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr, 0, 0);
+    ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr, this.ox * dpr, this.oy * dpr);
     const editing = this.textBox ? Number(this.textBox.dataset.idx ?? -1) : -1;
     const list = this.shapes.filter((_, i) => i !== editing);
     drawAll(ctx, this.draft ? [...list, this.draft] : list, this.base, this.W, this.H);
@@ -369,11 +563,23 @@ export class AnnotateModal extends Modal {
 
   private toImg(e: MouseEvent): Pt {
     const r = this.canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / this.scale, y: (e.clientY - r.top) / this.scale };
+    return { x: (e.clientX - r.left - this.ox) / this.scale, y: (e.clientY - r.top - this.oy) / this.scale };
   }
 
   private onDown(e: PointerEvent): void {
-    if (!this.base || e.button !== 0) return;
+    if (!this.base) return;
+    if (e.pointerType === "touch" && this.touchDown(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (this.pinch) return;
+    // 中键、按住空格：挪画面
+    if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
+      e.preventDefault();
+      if (!this.fitted) this.startPan(e);
+      return;
+    }
+    if (e.button !== 0) return;
     e.preventDefault();
     if (this.textBox) {
       this.commitText();
@@ -441,15 +647,33 @@ export class AnnotateModal extends Modal {
         if (this.draft) this.add(this.draft);
       };
     }
-    const onMove = (ev: PointerEvent): void => move(this.toImg(ev));
-    const onUp = (): void => {
+    const id = e.pointerId;
+    const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId === id) move(this.toImg(ev));
+    };
+    const off = (): void => {
       c.removeEventListener("pointermove", onMove);
       c.removeEventListener("pointerup", onUp);
       c.removeEventListener("pointercancel", onUp);
+      if (this.gesture === g) this.gesture = null;
+    };
+    const onUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== id) return;
+      off();
       up();
       this.draft = null;
       this.render();
     };
+    // 第二根手指放上来：这一笔不算，挪了的标注放回原处
+    const g = {
+      cancel: (): void => {
+        off();
+        this.draft = null;
+        this.shapes = JSON.parse(this.history[this.hi]) as Shape[];
+        this.render();
+      },
+    };
+    this.gesture = g;
     c.addEventListener("pointermove", onMove);
     c.addEventListener("pointerup", onUp);
     c.addEventListener("pointercancel", onUp);
@@ -484,13 +708,12 @@ export class AnnotateModal extends Modal {
     this.commitText();
     const ta = this.wrap.createEl("textarea", { cls: "ggi-an-text", attr: { rows: "1", "data-idx": String(idx) } });
     ta.value = s.s;
-    ta.style.left = `${s.x * this.scale}px`;
-    ta.style.top = `${s.y * this.scale}px`;
-    ta.style.fontSize = `${s.fs * this.scale}px`;
     ta.style.color = s.c;
     ta.dataset.x = String(s.x);
     ta.dataset.y = String(s.y);
     ta.dataset.fs = String(s.fs);
+    this.textBox = ta;
+    this.placeTextBox();
     const fit = (): void => {
       // 先量自然大小（量的时候宽高放开），再定下来
       ta.addClass("is-measuring");
@@ -499,6 +722,7 @@ export class AnnotateModal extends Modal {
       ta.removeClass("is-measuring");
       ta.setCssProps({ height: `${h}px`, width: `${Math.max(40, w + 8)}px` });
     };
+    this.fitText = fit;
     ta.addEventListener("input", fit);
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -512,10 +736,21 @@ export class AnnotateModal extends Modal {
       }
     });
     ta.addEventListener("blur", () => window.setTimeout(() => this.commitText(), 0));
-    this.textBox = ta;
     this.render();
     fit();
     window.setTimeout(() => ta.focus(), 0);
+  }
+
+  private fitText: (() => void) | null = null;
+
+  /** 文字框跟着放大缩小、挪画面走 */
+  private placeTextBox(): void {
+    const ta = this.textBox;
+    if (!ta) return;
+    ta.style.left = `${this.ox + Number(ta.dataset.x) * this.scale}px`;
+    ta.style.top = `${this.oy + Number(ta.dataset.y) * this.scale}px`;
+    ta.style.fontSize = `${Number(ta.dataset.fs) * this.scale}px`;
+    this.fitText?.();
   }
 
   /** 收起文字输入框：写进标注（空的删掉）；cancel 时不改 */
@@ -523,6 +758,7 @@ export class AnnotateModal extends Modal {
     const ta = this.textBox;
     if (!ta) return;
     this.textBox = null;
+    this.fitText = null;
     const idx = Number(ta.dataset.idx);
     const v = ta.value.replace(/\s+$/, "");
     ta.remove();
@@ -548,6 +784,33 @@ export class AnnotateModal extends Modal {
     if ((e.target as HTMLElement).closest("textarea, input")) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
+    if (e.key === " ") {
+      e.preventDefault();
+      if (!this.spaceDown) {
+        this.spaceDown = true;
+        if (!this.fitted) this.canvas.addClass("is-panning");
+      }
+      return;
+    }
+    // 放大缩小：⌘ / Ctrl 加 + - 0（不按 ⌘ 也行）
+    if (!e.altKey && (k === "=" || k === "+" || e.code === "NumpadAdd")) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.zoomBy(1.5);
+      return;
+    }
+    if (!e.altKey && (k === "-" || k === "_" || e.code === "NumpadSubtract")) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.zoomBy(1 / 1.5);
+      return;
+    }
+    if (!e.altKey && k === "0") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.zoomFit();
+      return;
+    }
     if (mod && k === "z") {
       e.preventDefault();
       e.stopPropagation();

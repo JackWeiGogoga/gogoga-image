@@ -5,7 +5,7 @@ import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/li
 import { readingProcessor } from "./obsidian/reading";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
-import { localizeNote, onPasteOrDrop, type PasteOpts } from "./obsidian/paste";
+import { hookAttachCommand, localizeNote, onPasteOrDrop, type PasteOpts } from "./obsidian/paste";
 import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Target } from "./core/convert";
 import { BatchModal } from "./obsidian/batch";
 import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
@@ -124,6 +124,8 @@ export default class GogogaImage extends Plugin {
     this.pasteOpts = po;
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));
     this.registerEvent(this.app.workspace.on("editor-drop", (evt, editor, info) => onPasteOrDrop(po, evt, evt.dataTransfer, editor, info)));
+    // 「插入附件」（命令、手机工具栏附件按钮）插的图也按粘贴的规则改名、转格式
+    this.app.workspace.onLayoutReady(() => this.register(hookAttachCommand(po)));
 
     this.addCommand({
       id: "localize-note",

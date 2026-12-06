@@ -4,6 +4,16 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+### 新增
+- 标注时能放大缩小（用户反馈）。小图画不准、大图缩得太小看不清。⌘ / Ctrl + 滚轮或触控板双指捏合（以鼠标所在处为中心）、⌘+ / ⌘- / ⌘0、工具条上的放大缩小按钮都能缩放，点百分比回到适合窗口。放大后滚轮或按住空格拖动挪画面（鼠标中键拖也行）。手机上双指捏合缩放、双指拖动挪画面，单指照常画。缩放只改变看的大小，线条粗细、字号和保存出来的图都不变。
+
+### 修复
+- 并排、拼图里点第 2、3 张，工具条还显示在第 1 张上面，看着像在操作第 1 张（用户反馈）。现在工具条显示在点的那张上面，拼图里在那一行上面。
+- 用 Obsidian 的「插入附件」（命令，或手机工具栏上的附件按钮）插的图片不按模板改名、不转格式，和粘贴、拖入的不一样（用户反馈）。现在和粘贴的一样改名、转格式、存到设置的保存位置；不是图片的文件照旧。
+- 用 Linter 格式化笔记后，环绕、对齐、题注、并排都失效了（[#2](https://github.com/JackWeiGogoga/gogoga-image/issues/2)）。Linter 的「段落间空行」规则会在每两行之间插一个空行，图片和下面的 `<!-- gogoga-image -->` 注释、并排的几张图就分开了。现在图片和注释之间只隔着空行的，也还认作一块，编辑、阅读视图、导出 PDF 都一样。打开笔记不会改动它；改这一块的排版时，这几行会收回到一起。
+
 ## [0.6.0] - 2026-12-06
 
 ### 新增
@@ -102,7 +112,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...HEAD
+[0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.3.1...0.4.0

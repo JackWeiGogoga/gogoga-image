@@ -772,8 +772,25 @@ export class WidgetHost {
     const bar = root.querySelector<HTMLElement>(".ggi-toolbar");
     const fig = root.querySelector<HTMLElement>(".ggi-figure");
     if (!bar || !fig) return;
-    const top = fig.getBoundingClientRect().top - bar.offsetHeight - 12;
-    bar.toggleClass("is-below", top < view.scrollDOM.getBoundingClientRect().top);
+    const cells = root.querySelectorAll<HTMLElement>(".ggi-cell");
+    const cell = cells.length > 1 ? cells[Number(root.dataset.sel ?? 0)] : undefined;
+    if (!cell) {
+      bar.removeClass("is-at-cell");
+      const top = fig.getBoundingClientRect().top - bar.offsetHeight - 12;
+      bar.toggleClass("is-below", top < view.scrollDOM.getBoundingClientRect().top);
+      return;
+    }
+    // 并排、拼图：工具条对着选中的那一张（以前固定在整块左上角，看着像在操作第一张）
+    const f = fig.getBoundingClientRect();
+    const c = cell.getBoundingClientRect();
+    const w = bar.offsetWidth;
+    const h = bar.offsetHeight;
+    const left = Math.max(0, Math.min(c.left + c.width / 2 - w / 2 - f.left, f.width - w));
+    const below = c.top - h - 12 < view.scrollDOM.getBoundingClientRect().top;
+    bar.addClass("is-at-cell");
+    bar.removeClass("is-below");
+    bar.style.left = `${left}px`;
+    bar.style.top = `${below ? c.bottom - f.top + 8 : c.top - f.top - h - 8}px`;
   }
 
   private handles(root: HTMLElement, p: BlockPos): void {
