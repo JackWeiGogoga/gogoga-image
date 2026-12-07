@@ -406,14 +406,20 @@ export class WidgetHost {
   /** 鼠标在 (x, y) 时放下去会怎样 */
   private dropAt(view: EditorView, src: BlockPos, srcIdx: number, x: number, y: number): Drop | null {
     const hit = view.dom.ownerDocument.elementFromPoint(x, y) as HTMLElement | null;
-    const cell = hit?.closest<HTMLElement>(".ggi-lp:not(.ggi-lp-list) .ggi-cell");
+    let cell = hit?.closest<HTMLElement>(".ggi-lp:not(.ggi-lp-list) .ggi-cell") ?? null;
+    // 不在图上、但在某一行图片的左右空白里：当作停在这一行离得最近那张的外侧（群友 花满楼：拖到图旁边空白处拼不上）
+    let beside: Side | null = null;
+    if (!cell) {
+      const b = besideRow(view, x, y);
+      if (b) ({ cell, side: beside } = b);
+    }
     if (cell) {
       const root = cell.closest<HTMLElement>(".ggi-lp")!;
       const dst = this.posOf(view, root);
       if (!dst) return null;
       const i = Number(cell.dataset.i) || 0;
       const r = cell.getBoundingClientRect();
-      const side: Side = x < r.left + r.width / 2 ? "before" : "after";
+      const side: Side = beside ?? (x < r.left + r.width / 2 ? "before" : "after");
       const same = dst.from === src.from;
       // 并排、拼图的某一行：靠上下边（各四分之一，最多 28px）放下，自己单独成一行（多行拼图）
       const rowEl = cell.parentElement;
@@ -1059,6 +1065,23 @@ interface R {
   y: number;
   w: number;
   h: number;
+}
+
+/** (x, y) 落在某一行图片的高度里、在图片左右的空白处：返回这一行最左或最右那张和放在它哪一边 */
+function besideRow(view: EditorView, x: number, y: number): { cell: HTMLElement; side: Side } | null {
+  const box = view.contentDOM.getBoundingClientRect();
+  if (x < box.left || x > box.right) return null;
+  for (const row of Array.from(view.dom.querySelectorAll<HTMLElement>(".ggi-lp:not(.ggi-lp-list) .ggi-imgs"))) {
+    const rr = row.getBoundingClientRect();
+    if (y < rr.top || y > rr.bottom) continue;
+    const cells = Array.from(row.querySelectorAll<HTMLElement>(":scope > .ggi-cell"));
+    if (!cells.length) continue;
+    const first = cells[0];
+    const last = cells[cells.length - 1];
+    if (x < first.getBoundingClientRect().left) return { cell: first, side: "before" };
+    if (x > last.getBoundingClientRect().right) return { cell: last, side: "after" };
+  }
+  return null;
 }
 
 function showDrop(mark: HTMLElement, d: Drop | null): void {
