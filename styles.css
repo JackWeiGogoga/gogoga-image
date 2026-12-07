@@ -19,6 +19,7 @@
 /* 题注：不撑宽，跟着图片宽度折行 */
 .ggi-cap { width: 0; min-width: 100%; margin-top: 0.45em; text-align: center; font-size: var(--font-smaller, 0.875em); line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
 .ggi-cap.is-hidden { display: none; }
+.ggi-cap-italic .ggi-cap, .ggi-cap-italic .ggi-block input.ggi-cap-input { font-style: italic; }
 .ggi-block input.ggi-cap-input { width: 0; min-width: 100%; margin-top: 0.35em; text-align: center; font-size: var(--font-smaller, 0.875em); }
 
 /* ---------- 并排：等高排满，宽高比靠变量 ---------- */
@@ -26,6 +27,8 @@
 .ggi-row > .ggi-figure { width: 100%; max-width: min(100%, var(--ggi-row-max, 100%)); }
 .ggi-row .ggi-cell { flex: var(--ggi-grow, 1.5) 1 0; aspect-ratio: var(--ggi-ar, 1.5); overflow: visible; }
 .ggi-row .ggi-cell img { width: 100%; height: 100%; object-fit: cover; }
+/* 拖过缝的：每张按自己的宽高比，高矮不一，底边对齐（题注都紧挨着图片下面那一排） */
+.ggi-imgs.has-cols { align-items: flex-end; }
 /* 多行拼图：每行和整块一样宽、各自等高，行与行之间和列之间一样的缝 */
 .ggi-grid > .ggi-figure > .ggi-imgs + .ggi-imgs, .ggi-grid > .ggi-figure > .ggi-caps + .ggi-imgs { margin-top: var(--ggi-gap); }
 
@@ -131,6 +134,9 @@
 .markdown-source-view.mod-cm6 .cm-content > .ggi-lp[contenteditable="false"], .markdown-source-view.mod-cm6 .cm-content > .ggi-lp { overflow: visible !important; }
 /* 后面的行是 position: relative，会盖在浮动的图上、点不到 */
 .ggi-lp.ggi-wrap-left > .ggi-figure, .ggi-lp.ggi-wrap-right > .ggi-figure { z-index: 1; }
+/* 图片后面的列表行：Obsidian 算错的悬挂缩进（把旁边浮动的图也算进去了）按列表记号的宽度改，见 live-preview.ts measureLists */
+.markdown-source-view.mod-cm6 .cm-line.ggi-wrap-li { display: flow-root; }
+.markdown-source-view.mod-cm6 .cm-line.ggi-li-fix { text-indent: calc(var(--ggi-li) * -1) !important; padding-inline-start: var(--ggi-li) !important; }
 /* 环绕块注释下面 Linter 插的空行：收起来，旁边第一行字和图片顶齐（图片 #2）；光标在这一行时照常显示 */
 .markdown-source-view.mod-cm6 .cm-line.ggi-wrap-gap:not(.cm-active) { height: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; }
 

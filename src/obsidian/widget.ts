@@ -8,13 +8,13 @@ import type { EditorView } from "@codemirror/view";
 import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, setTooltip, type TFile } from "obsidian";
 import { type Align, editMeta, applyEdits, findBlocks, toExpanded, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
 import { type Gallery, openImageViewer } from "../core/image-viewer";
-import { arrange, joinRow, MAX_ROW, mergeNext, moveTo, newRow, nextMergeable, removeImg, type Side, splitOut, type Where } from "../core/ops";
+import { arrange, joinRow, MAX_ROW, mergeNext, mergeNextIsRow, moveTo, newRow, nextMergeable, removeImg, type Side, splitOut, type Where } from "../core/ops";
 import { MAX_GRID, rowOfImg, rowsOf } from "../core/blocks";
 import { t } from "../i18n";
 import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
 import { defaultAlign, imgFile, imgSrc } from "./render";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
-import { EditModal, savedNotice } from "./edit-modal";
+import { EditModal, quickRotate, savedNotice } from "./edit-modal";
 import { canEdit } from "./files";
 import { hasBackup, restoreBackup } from "./backups";
 import { originOf } from "./origins";
@@ -291,6 +291,32 @@ export class WidgetHost {
     view.focus();
   }
 
+  /** 按在图片块的空白处：左边空白放到前一行末尾、右边放到后一行开头；拖动时选文字 */
+  private blankDown(view: EditorView, root: HTMLElement, p: BlockPos, e: PointerEvent): void {
+    if (e.pointerType === "touch") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fig = root.querySelector(".ggi-figure")?.getBoundingClientRect();
+    const len = view.state.doc.length;
+    // 列表图是行内部件，光标能停在它前后；普通图片块挪到前一行末尾、后一行开头
+    const anchor = fig && e.clientX < fig.left ? (p.block.list || p.from === 0 ? p.from : p.from - 1) : p.block.list || p.to >= len ? p.to : p.to + 1;
+    view.focus();
+    view.dispatch({ selection: { anchor }, userEvent: "select.pointer", scrollIntoView: false });
+    const doc = root.ownerDocument;
+    const move = (ev: PointerEvent): void => {
+      const head = view.posAtCoords({ x: ev.clientX, y: ev.clientY }, false);
+      view.dispatch({ selection: { anchor, head }, userEvent: "select.pointer", scrollIntoView: false });
+    };
+    const up = (): void => {
+      doc.removeEventListener("pointermove", move, true);
+      doc.removeEventListener("pointerup", up, true);
+      doc.removeEventListener("pointercancel", up, true);
+    };
+    doc.addEventListener("pointermove", move, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", up, true);
+  }
+
   private onDown(view: EditorView, root: HTMLElement, e: PointerEvent): void {
     const target = e.target as HTMLElement;
     if (target.closest(".ggi-toolbar, .ggi-cap-input, .ggi-src")) return;
@@ -300,7 +326,9 @@ export class WidgetHost {
     if (target.closest(".ggi-handle")) return this.resize(view, root, p, target.closest<HTMLElement>(".ggi-handle")!, e);
     if (target.closest(".ggi-gap")) return this.dragGap(view, root, p, target.closest<HTMLElement>(".ggi-gap")!, e);
     if (target.closest(".ggi-insert")) return this.insertAbove(view, root, p, e);
-    // 点在浮动图片旁边的空白（环绕时部件高度是 0，点不到这里）、题注上：也算选中
+    // 点在图片这一行的空白处（图片左右两边）：不选中图片，像点在文字行尾一样放光标，按住拖就选文字（B 站 一长_：
+    // 点空白也选中、工具条挡住上一行，没法从这里拖着多选）。题注在图片框里，点它还算选中
+    if (isBlank(target)) return this.blankDown(view, root, p, e);
     const idx = this.cellIndex(target);
     // 触屏：手指划动是滚动页面，抬起时没怎么动才算点了一下、选中
     if (e.pointerType === "touch") {
@@ -502,7 +530,7 @@ export class WidgetHost {
     doc.addEventListener("pointercancel", up, true);
   }
 
-  /** 拖并排两张图之间的缝：左右两张一宽一窄；双击恢复等高 */
+  /** 拖并排两张图之间的缝：左右两张一大一小，各自整张按比例缩放（不裁切）；双击恢复等高排满 */
   private dragGap(view: EditorView, root: HTMLElement, p: BlockPos, gap: HTMLElement, e: PointerEvent): void {
     e.preventDefault();
     e.stopPropagation();
@@ -520,6 +548,7 @@ export class WidgetHost {
     const x0 = e.clientX;
     let next = widths;
     root.addClass("is-resizing");
+    rowEl?.addClass("has-cols");
     const move = (ev: MouseEvent): void => {
       const pair = widths[i] + widths[i + 1];
       const a = Math.max(40, Math.min(pair - 40, widths[i] + ev.clientX - x0));
@@ -531,7 +560,7 @@ export class WidgetHost {
         if (!mine[k]) return;
         const grow = (next[k] / total) * sumR;
         c.style.setProperty("--ggi-grow", String(grow));
-        c.style.setProperty("--ggi-ar", String(grow));
+        c.style.setProperty("--ggi-ar", String(ratios[k]));
       });
     };
     const up = (): void => {
@@ -578,7 +607,7 @@ export class WidgetHost {
     const el = this.rootOf(view, p.from)?.querySelectorAll(".ggi-cell")[idx]?.querySelector("img");
     const lines = (): string[] => docLines(view);
     // 原生「图片」一组
-    if (el) m.addItem((i) => i.setSection("image").setTitle(obsidianText("interface.menu.copy-image", t.copyImage)).setIcon("lucide-copy").onClick(() => void copyImage(el)));
+    if (el) m.addItem((i) => i.setSection("image").setTitle(obsidianText("interface.menu.copy-image", t.copyImage)).setIcon("lucide-copy").onClick(() => void copyImage(this.app, file, el)));
     if (file) m.addItem((i) => i.setSection("image").setTitle(obsidianText("plugins.canvas.action-swap-file", t.swapImage)).setIcon("lucide-arrow-left-right").onClick(() => this.swap(view, img, sourcePath)));
     m.addItem((i) =>
       i
@@ -627,6 +656,14 @@ export class WidgetHost {
     );
     if (canEdit(file)) {
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.editImage).setIcon("crop").onClick(() => this.edit(view, p, idx)));
+      for (const [dir, title, icon] of [[-1, t.rotateLeft, "rotate-ccw"], [1, t.rotateRight, "rotate-cw"]] as const)
+        m.addItem((i) =>
+          i
+            .setSection("ggi-edit")
+            .setTitle(title)
+            .setIcon(icon)
+            .onClick(() => void quickRotate(this.app, file, dir).then((ok) => ok && recordEdit(view, file.path))),
+        );
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.annotate).setIcon("pencil-line").onClick(() => this.annotate(view, p, idx)));
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.resizeTitle).setIcon("scaling").onClick(() => this.resizeOriginal(view, p, idx)));
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.perspective).setIcon("scan").onClick(() => this.perspective(view, p, idx)));
@@ -692,7 +729,7 @@ export class WidgetHost {
     if (n >= 2 && n <= MAX_ROW && rowsOf(p.block.meta, n).length > 1)
       m.addItem((i) => i.setSection("ggi-layout").setTitle(t.gridOneRow).setIcon("columns-3").onClick(() => this.restructure(view, (ls) => arrange(ls, p.block.start, MAX_ROW))));
     if (!p.block.list && nextMergeable(lines(), p.block.start))
-      m.addItem((i) => i.setSection("ggi-layout").setTitle(t.mergeBelow).setIcon("layout-grid").onClick(() => this.restructure(view, (ls) => mergeNext(ls, p.block.start))));
+      m.addItem((i) => i.setSection("ggi-layout").setTitle(mergeNextIsRow(lines(), p.block.start) ? t.mergeBelowRow : t.mergeBelow).setIcon(mergeNextIsRow(lines(), p.block.start) ? "columns-3" : "layout-grid").onClick(() => this.restructure(view, (ls) => mergeNext(ls, p.block.start))));
     const origin = img.kind === "wiki" || !/^[a-z][a-z0-9+.-]*:/i.test(img.target) ? originOf(linkPath(img), file) : undefined;
     if (origin) m.addItem((i) => i.setSection("ggi-layout").setTitle(t.backToRemote).setIcon("globe").onClick(() => this.toRemote(view, img.line, img.raw, origin)));
     // 原生：在新标签页打开、重命名……（并触发 file-menu，别的插件挂的项也在）
@@ -1085,15 +1122,23 @@ function closeMenus(e: PointerEvent): void {
   doc.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: doc.defaultView, clientX: e.clientX, clientY: e.clientY, button: e.button }));
 }
 
-async function copyImage(shown: HTMLImageElement): Promise<void> {
+/**
+ * 右键「复制图片」：库里的图片直接读文件，转成 PNG 放进剪贴板。
+ * 以前从页面上显示的那张画到 canvas：库里图片的地址（app://…）和页面不同源，canvas 被当成「跨源污染」，导出 PNG 报错，
+ * 提示「复制失败」（群友 12-07）。读文件得到的 blob 是同源的，没有这个问题；网络图片还按原来的办法
+ */
+async function copyImage(app: App, file: TFile | null, shown: HTMLImageElement): Promise<void> {
   try {
-    // 显示的可能是缩略图：复制原图
-    const img = shown.dataset.full && shown.getAttribute("src") !== shown.dataset.full ? await loadSrc(shown.dataset.full) : shown;
-    const c = createEl("canvas");
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    c.getContext("2d")!.drawImage(img, 0, 0);
-    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+    let blob: Blob | null = null;
+    if (file) {
+      const type = MIME[file.extension.toLowerCase()] ?? "image/png";
+      const raw = new Blob([await app.vault.readBinary(file)], { type });
+      blob = type === "image/png" ? raw : await toPng(raw);
+    } else {
+      // 显示的可能是缩略图：复制原图
+      const img = shown.dataset.full && shown.getAttribute("src") !== shown.dataset.full ? await loadSrc(shown.dataset.full) : shown;
+      blob = await drawPng(img, img.naturalWidth, img.naturalHeight);
+    }
     if (!blob) throw new Error("no blob");
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     new Notice(t.copied);
@@ -1101,6 +1146,27 @@ async function copyImage(shown: HTMLImageElement): Promise<void> {
     console.error("gogoga-image: copy image failed", e);
     new Notice(t.copyFailed);
   }
+}
+
+const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml", avif: "image/avif" };
+
+/** 别的格式先画成 PNG（剪贴板只认 PNG）：blob: 地址和页面同源，canvas 能导出 */
+async function toPng(blob: Blob): Promise<Blob | null> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await loadSrc(url);
+    return await drawPng(img, img.naturalWidth || 1, img.naturalHeight || 1);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function drawPng(img: CanvasImageSource, w: number, h: number): Promise<Blob | null> {
+  const c = createEl("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d")!.drawImage(img, 0, 0, w, h);
+  return await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
 }
 
 function loadSrc(src: string): Promise<HTMLImageElement> {
@@ -1122,4 +1188,9 @@ function linkPath(img: { kind: string; target: string }): string {
       /* 原样 */
     }
   return p;
+}
+
+/** 点的是图片块里图片框外面的空白（单图左右两边、并排整块的外边） */
+function isBlank(el: HTMLElement): boolean {
+  return !!el.closest(".ggi-lp") && !el.closest(".ggi-figure, .ggi-insert, .ggi-toolbar, .ggi-handle, .ggi-gap, .ggi-src, .ggi-cap-input");
 }

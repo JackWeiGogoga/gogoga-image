@@ -4,6 +4,27 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-07
+
+### Added
+- **Rename** in Batch process: rename existing images with the file name template (for example old "Pasted image …" files); links in notes and canvases follow. `{note}` is the note that uses the image, `{date}` `{time}` are when the image was created; names that already fit the template are kept, so running it again doesn't renumber anything. The template can be changed for one run in the batch window.
+- `{random}` in the file name template: 6 random lowercase letters and digits, or `{random:8}` for another length. Useful if you'd rather not use sequence numbers.
+- Two items in a note's menu (file list, tab, and **More options** at the top right): **Download web images** saves the note's web images locally and switches the links; **Batch process images in this note (rename, convert)** opens Batch process for just that note.
+- **Rotate left 90°** and **Rotate right 90°** in the right-click menu: rotate without opening the editor. Like saving from the editor, ⌘Z in the note switches back, as does "Restore version before editing".
+- **Italic captions** setting (off by default): captions under images show in italics, in Live Preview and Reading view.
+- With gogoga Table installed, images pasted into its table cells are saved with this plugin's file name template, format and folder too (before, they were named "Pasted image …"). Needs gogoga Table 0.42.0.
+
+### Changed
+- Right-click **Join with images below**: when both blocks are single rows that fit in one row together (4 images at most), they're now put side by side, and the menu item reads **Put side by side with images below**. Before, two single images joined into two stacked rows that only looked closer together, and you had to click **Put in one row** as well. Blocks that don't fit in one row are still stacked into a multi-row grid.
+
+### Fixed
+- In Live Preview, with text wrapping on, the first line of a list after the image slid under the image and the following lines were indented far to the right; turning wrapping off left the list indentation broken. Lists now sit beside the image with normal hanging and nested indentation, and go back to normal when wrapping is turned off.
+- Clicking the empty space beside an image (to its left or right) selected the image and showed the toolbar, which covered the line above, and you couldn't drag from there to select text. Clicking there now places the cursor like clicking at the end of a line, and dragging selects text; clicking the image itself still selects it.
+- Pasting an image into a table added extra `<br>` in a Live Preview table cell, and split the row in Source mode. In a table the image now goes right at the cursor, without line breaks.
+- Dragging the gap between side-by-side images cropped them, so it looked like only the visible part shrank. After dragging the gap, each image now scales as a whole at its own aspect ratio, and images of different heights line up at the bottom; double-click the gap to go back to equal heights.
+- Right-click **Copy image** reported "Copy failed". The image file is now copied directly, and formats other than PNG are converted to PNG.
+- With an image on the first (or last) line of a note, ⌘A / Ctrl+A didn't select it, so deleting everything left the image behind.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
@@ -126,7 +147,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.0...HEAD
+[0.10.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...0.10.0
 [0.9.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...0.9.0
 [0.8.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.6.0...0.7.0

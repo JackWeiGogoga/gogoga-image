@@ -355,6 +355,30 @@ export class EditModal extends Modal {
   }
 }
 
+/** 右键直接转 90°：不进编辑窗，和编辑窗保存一样留备份、原图进回收站 */
+export async function quickRotate(app: App, f: TFile, dir: 1 | -1): Promise<boolean> {
+  try {
+    const img = await loadImage(app, f);
+    const W = img.naturalWidth;
+    const H = img.naturalHeight;
+    const xf: Xform = { rot: dir > 0 ? 1 : 3, flipH: false, flipV: false };
+    const T = turnedSize(W, H, xf.rot);
+    const out = createEl("canvas");
+    out.width = T.w;
+    out.height = T.h;
+    const ctx = out.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    paintXform(ctx, img, W, H, xf);
+    const bytes = await canvasBytes(out, mimeOf(f.extension));
+    await overwriteKeepingTrash(app, f, bytes, (old) => putBackup(f, old));
+    return true;
+  } catch (err) {
+    console.error("[gogoga-image] rotate failed", err);
+    new Notice(t.saveFailed);
+    return false;
+  }
+}
+
 /** 保存后几秒内能一键撤回；之后在右键菜单「恢复编辑前的版本」 */
 export function savedNotice(f: TFile): Notice {
   const frag = createFragment();

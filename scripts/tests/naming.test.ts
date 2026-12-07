@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { md5, pickName, renderName, sanitize } from "../../src/core/naming";
-import { renderFolder } from "../../src/core/naming";
+import { matchesTemplate, renderFolder } from "../../src/core/naming";
 
 const D = new Date(2026, 11, 3, 9, 5, 7);
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -49,4 +49,47 @@ test("保存文件夹模板：变量、相对笔记文件夹、空模板跟着 O
   assert.equal(renderFolder("/图片/", v), "图片", "首尾斜杠去掉");
   assert.equal(renderFolder("a/{笔记名}", { ...v, note: "a:b?" }), "a/a-b-", "文件夹名里的非法字符换掉");
   assert.equal(renderFolder("./img", { ...v, noteFolder: "" }), "img", "库根目录下的笔记");
+});
+
+test("批量改名：名字已经按模板起的算符合（跳过），别的不算", () => {
+  const T = "{笔记名}-{日期}-{序号}";
+  assert.equal(matchesTemplate(T, "周报-20261203-01", "周报"), true);
+  assert.equal(matchesTemplate(T, "周报-20261203-123", "周报"), true);
+  assert.equal(matchesTemplate(T, "Pasted image 20261203090507", "周报"), false);
+  assert.equal(matchesTemplate(T, "月报-20261203-01", "周报"), false, "笔记名不对（别的笔记粘的）");
+  assert.equal(matchesTemplate(T, "周报-2026123-01", "周报"), false);
+  assert.equal(matchesTemplate("", "周报-20261203-01", "周报"), true, "空模板用默认的");
+  // 笔记名里有正则符号、非法字符
+  assert.equal(matchesTemplate(T, "a+b (1)-20261203-01", "a+b (1)"), true);
+  assert.equal(matchesTemplate(T, "a-b-20261203-01", "a:b"), true);
+  assert.equal(matchesTemplate(T, "x-20261203-01", "a.b"), false);
+  // 没有序号的模板：重名加的 -2 也算
+  assert.equal(matchesTemplate("{笔记名}", "周报", "周报"), true);
+  assert.equal(matchesTemplate("{笔记名}", "周报-3", "周报"), true);
+  assert.equal(matchesTemplate("{笔记名}", "周报x", "周报"), false);
+  assert.equal(matchesTemplate("{note}_{time}_{md5:8}", "n_090507_0a1b2c3d", "n"), true);
+  assert.equal(matchesTemplate("{note}_{time}_{md5:8}", "n_090507_0a1b2c3", "n"), false);
+  assert.equal(matchesTemplate("图-{原名}", "图-随便什么", "n"), true);
+  // 和 renderName 一致：按模板起出来的名字一定符合
+  for (const tpl of [T, "{笔记名}", "{date}_{seq}", "  .{笔记名}--{序号}. ", "{note}#{seq}"]) {
+    for (const note of ["周报", "a:b", "a--b", "x.y"]) {
+      const n = renderName(tpl, { note, date: D, orig: "image" }, 7);
+      assert.equal(matchesTemplate(tpl, n, note), true, `${tpl} / ${note} → ${n}`);
+    }
+  }
+});
+
+test("{随机数}：默认 6 位小写字母数字，可指定位数，每次不同；批量改名认得出", () => {
+  const v = { note: "海边", date: D, orig: "image" };
+  const a = renderName("{笔记名}-{随机数}", v, 1);
+  assert.match(a, /^海边-[0-9a-z]{6}$/);
+  assert.match(renderName("{random:10}", v, 1), /^[0-9a-z]{10}$/);
+  assert.match(renderName("{随机:4}", v, 1), /^[0-9a-z]{4}$/);
+  const many = new Set(Array.from({ length: 50 }, () => renderName("{随机数}", v, 1)));
+  assert.ok(many.size >= 49);
+  assert.ok(matchesTemplate("{笔记名}-{随机数}", a, "海边"));
+  assert.ok(!matchesTemplate("{笔记名}-{随机数}", "海边-abc", "海边"));
+  assert.ok(matchesTemplate("{random:10}", renderName("{random:10}", v, 1), "x"));
+  // 没有 {序号}：重名先试原样，随机数重名的机会很小
+  assert.match(pickName("{随机数}", v, () => false), /^[0-9a-z]{6}$/);
 });

@@ -58,6 +58,24 @@ export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, o
   return app.vault.createBinary(at(base), toBuffer(bytes));
 }
 
+/**
+ * 给别的插件用（gogoga Table 格子里粘图）：按这里的设置命名、转格式、存文件夹，返回要插的嵌入链接。
+ * 设置里关掉了「接管粘贴」、不是图片、或者存失败时返回 null，对方照它自己的办法存
+ */
+export async function savePastedFor(o: PasteOpts, file: File, sourcePath: string): Promise<string | null> {
+  if (!o.enabled()) return null;
+  const ext = extOf(file);
+  const note = o.app.vault.getAbstractFileByPath(sourcePath);
+  if (!ext || !(note instanceof TFile)) return null;
+  try {
+    const saved = await saveImage(o, new Uint8Array(await file.arrayBuffer()), ext, file.name.replace(/\.[^.]+$/, ""), note, new Date());
+    return "!" + o.app.fileManager.generateMarkdownLink(saved, note.path);
+  } catch (err) {
+    console.error("[gogoga-image] paste failed", err);
+    return null;
+  }
+}
+
 /** editor-paste、editor-drop 都走这里 */
 export function onPasteOrDrop(o: PasteOpts, evt: ClipboardEvent | DragEvent, dt: DataTransfer | null, editor: Editor, info: MarkdownFileInfo): void {
   if (handleFiles(o, evt, dt, editor, info)) return;
@@ -101,6 +119,13 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile,
     }
   }
   if (links.length === 0) return;
+  // 光标在表格里（实时预览的表格格子、源码里的表格行）：就地插在光标处，不换行、不加宽度（换行会把表格行拆断，
+  // 宽度的 | 会被当成分隔列；B 站 ZeroZenHeroBiLi：裁切的图粘到表格里）
+  const tbl = inTable(editor);
+  if (tbl === "cell" || (tbl === "row" && paste)) {
+    editor.replaceSelection(links.join(" "));
+    return;
+  }
   // 粘贴（不是拖入）时光标就在一块图片下面：并进那一块，接着排（设置里「几张一起粘贴时并排」开着时）
   if (paste && (o.row?.() ?? false) && !editor.somethingSelected()) {
     const at = editor.getCursor();
@@ -127,6 +152,16 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile,
   const text = (before.trim() ? "\n" : "") + lines.join("\n") + (after.trim() ? "\n" : "");
   editor.replaceSelection(text);
   remember(editor, from.line + (before.trim() ? 1 : 0) + lines.length - 1);
+}
+
+/** 光标在表格里：实时预览里表格格子是单独的小编辑器（在 .cm-table-widget 里）；源码模式看这一行是不是表格行 */
+function inTable(editor: Editor): "cell" | "row" | null {
+  const cm = (editor as unknown as { cm?: EditorView }).cm;
+  if (cm?.dom.closest(".cm-table-widget, .table-cell-wrapper")) return "cell";
+  const at = editor.getCursor("from");
+  const isRow = (n: number): boolean => n >= 0 && n < editor.lineCount() && /^\s*\|.*\|\s*$/.test(editor.getLine(n));
+  // 表格行：本行以 | 开头结尾，并且上下有一行也是（单独一行 |…| 不算表格）
+  return isRow(at.line) && (isRow(at.line - 1) || isRow(at.line + 1)) ? "row" : null;
 }
 
 /** 刚粘完：记下笔记内容、光标（实时预览会把光标挪出图片块）和这块的最后一行，下次粘贴时笔记和光标都没动就并进这块 */

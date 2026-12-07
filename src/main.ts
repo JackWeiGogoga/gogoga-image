@@ -5,7 +5,7 @@ import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/li
 import { layoutSig, readingProcessor } from "./obsidian/reading";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
-import { hookAttachCommand, localizeNote, onPasteOrDrop, type PasteOpts } from "./obsidian/paste";
+import { hookAttachCommand, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFor } from "./obsidian/paste";
 import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Target } from "./core/convert";
 import { BatchModal } from "./obsidian/batch";
 import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
@@ -24,6 +24,8 @@ interface Settings {
   live: boolean;
   reading: boolean;
   captionAlt: boolean;
+  /** 题注用斜体 */
+  captionItalic: boolean;
   paste: boolean;
   template: string;
   conflictCheck: boolean;
@@ -54,6 +56,7 @@ const DEFAULTS: Settings = {
   live: true,
   reading: true,
   captionAlt: false,
+  captionItalic: false,
   paste: true,
   template: DEFAULT_TEMPLATE,
   conflictCheck: true,
@@ -82,6 +85,8 @@ export default class GogogaImage extends Plugin {
   host: WidgetHost | null = null;
   conflictNotice: Notice | null = null;
   pasteOpts: PasteOpts | null = null;
+  /** 给别的插件用的接口（见 savePastedFor） */
+  api: { savePasted: (file: File, sourcePath: string) => Promise<string | null> } | null = null;
   /** 最近用过的笔记（图片库「插入到笔记」插到这里） */
   lastMd: MarkdownView | null = null;
 
@@ -91,6 +96,8 @@ export default class GogogaImage extends Plugin {
     this.settings.compress = legacyTarget(this.settings.compress);
     this.settings.quality = legacyQuality(this.settings.quality);
     setCaptionAlt(this.settings.captionAlt);
+    this.applyCaptionStyle();
+    this.registerEvent(this.app.workspace.on("window-open", (w) => this.applyCaptionStyle(w.doc)));
     const blocksField = makeBlocksField(() => this.settings.live);
     const host = new WidgetHost(this.app, (view) => view.state.field(blocksField, false) ?? []);
     this.host = host;
@@ -123,6 +130,8 @@ export default class GogogaImage extends Plugin {
       row: () => this.settings.pasteRow,
     };
     this.pasteOpts = po;
+    // 别的插件（gogoga Table 格子里粘图）调这个，按图片插件的命名、格式设置存
+    this.api = { savePasted: (file: File, sourcePath: string) => savePastedFor(po, file, sourcePath) };
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));
     this.registerEvent(this.app.workspace.on("editor-drop", (evt, editor, info) => onPasteOrDrop(po, evt, evt.dataTransfer, editor, info)));
     // 「插入附件」（命令、手机工具栏附件按钮）插的图也按粘贴的规则改名、转格式
@@ -137,6 +146,20 @@ export default class GogogaImage extends Plugin {
         return true;
       },
     });
+    // 笔记的右键菜单（文件列表、标签页、笔记右上角 ⋯）：转存网络图片、批量处理这篇的图片（改名、转格式）。B 站反馈
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file, source) => {
+        if (!(file instanceof TFile) || file.extension !== "md" || source === "link-context-menu") return;
+        menu.addItem((i) => i.setSection("action").setTitle(t.menuLocalize).setIcon("download").onClick(() => void localizeNote(po, file)));
+        menu.addItem((i) =>
+          i
+            .setSection("action")
+            .setTitle(t.menuBatchNote)
+            .setIcon("images")
+            .onClick(() => new BatchModal(this.app, this.convertOpts(), { kind: "note", note: file }, file, this.settings.template).open()),
+        );
+      }),
+    );
     this.addCommand({ id: "cleanup-unused", name: t.cmdCleanup, callback: () => void this.openLibrary("unused") });
     this.addCommand({ id: "open-library", name: t.cmdLibrary, callback: () => void this.openLibrary() });
     this.addCommand({ id: "batch-process", name: t.cmdBatch, callback: () => this.openBatch() });
@@ -159,7 +182,7 @@ export default class GogogaImage extends Plugin {
         return true;
       },
     });
-    this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, { convertOpts: () => this.convertOpts(), lastMarkdown: () => this.markdownForInsert(), lastNote: () => this.noteForLibrary() }));
+    this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, { convertOpts: () => this.convertOpts(), nameTemplate: () => this.settings.template, lastMarkdown: () => this.markdownForInsert(), lastNote: () => this.noteForLibrary() }));
     this.addRibbonIcon("images", t.libraryTitle, () => void this.openLibrary());
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -212,6 +235,7 @@ export default class GogogaImage extends Plugin {
   }
 
   onunload(): void {
+    for (const d of this.docs()) d.body.removeClass("ggi-cap-italic");
     this.conflictNotice?.hide();
     stopThumbs();
     stopBackups();
@@ -259,7 +283,7 @@ export default class GogogaImage extends Plugin {
 
   /** 批量处理：有开着的笔记默认处理这篇的图 */
   openBatch(): BatchModal {
-    const m = new BatchModal(this.app, this.convertOpts(), null, this.noteForBatch());
+    const m = new BatchModal(this.app, this.convertOpts(), null, this.noteForBatch(), this.settings.template);
     m.open();
     return m;
   }
@@ -300,7 +324,20 @@ export default class GogogaImage extends Plugin {
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
     setCaptionAlt(this.settings.captionAlt);
+    this.applyCaptionStyle();
     this.refreshAll();
+  }
+
+  /** 题注样式挂在 body 上（每个窗口各一份） */
+  private applyCaptionStyle(doc?: Document): void {
+    const docs = doc ? [doc] : this.docs();
+    for (const d of docs) d.body.toggleClass("ggi-cap-italic", this.settings.captionItalic);
+  }
+
+  private docs(): Document[] {
+    const out = new Set<Document>([document]);
+    this.app.workspace.iterateAllLeaves((l) => out.add(l.view.containerEl.doc));
+    return [...out];
   }
 
   /**
@@ -368,7 +405,7 @@ class ImageSettingTab extends PluginSettingTab {
     const el = this.containerEl;
     el.empty();
     const s = this.plugin.settings;
-    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow") =>
+    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow") =>
       new Setting(el)
         .setName(name)
         .setDesc(desc)
@@ -382,6 +419,7 @@ class ImageSettingTab extends PluginSettingTab {
     toggle(t.settingsLive, t.settingsLiveDesc, "live");
     toggle(t.settingsReading, t.settingsReadingDesc, "reading");
     toggle(t.settingsCaptionAlt, t.settingsCaptionAltDesc, "captionAlt");
+    toggle(t.settingsCaptionItalic, t.settingsCaptionItalicDesc, "captionItalic");
 
     new Setting(el).setName(t.headPaste).setHeading();
     toggle(t.settingsPaste, t.settingsPasteDesc, "paste");

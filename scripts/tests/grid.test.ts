@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chunkRows, findBlocks, parseMeta, rowsOf, writeMeta } from "../../src/core/blocks";
-import { arrange, joinRow, mergeNext, moveInRow, newRow, nextMergeable, removeImg, splitOut } from "../../src/core/ops";
+import { arrange, joinRow, mergeNext, mergeNextIsRow, moveInRow, newRow, nextMergeable, removeImg, splitOut } from "../../src/core/ops";
 
 const I = (s: string) => `![[${s}.png]]`;
 const M = (o: object) => `<!-- gogoga-image: ${JSON.stringify(o)} -->`;
@@ -73,12 +73,22 @@ test("排成拼图：每行几张；不小于张数就是一行", () => {
   assert.equal(arrange(four, 0, 2), null, "已经是这样");
 });
 
-test("和下面的图片合成拼图：中间只隔空行才行，各自的行照旧", () => {
+test("和下面的图片合成：两块都只有一行、合起来放得下时并排成一行，不然上下拼成多行；中间只隔空行才行", () => {
+  // 群友 12-07：两张单图合成后只是上下间隙变小，以为是并排
+  assert.deepEqual(mergeNext([I("a"), "", I("b"), "", "尾"], 0), [...grid(["a", "b"], { row: 2 }), "", "尾"]);
+  assert.equal(mergeNextIsRow([I("a"), "", I("b")], 0), true);
   const doc = [...grid(["a", "b"], { row: 2, cap: "上" }), "", I("x"), M({ cap: "叉" }), "", ...grid(["c", "d", "e"], { row: 3 }), "", "尾"];
+  assert.equal(mergeNextIsRow(doc, 0), true);
   const once = mergeNext(doc, 0)!;
-  assert.deepEqual(once, [...grid(["a", "b", "x"], { row: 3, rows: [2, 1], caps: ["", "", "叉"], cap: "上" }), "", ...grid(["c", "d", "e"], { row: 3 }), "", "尾"]);
+  assert.deepEqual(once, [...grid(["a", "b", "x"], { row: 3, caps: ["", "", "叉"], cap: "上" }), "", ...grid(["c", "d", "e"], { row: 3 }), "", "尾"]);
+  // 3 + 3 放不进一行（最多 4 张）：上下拼
+  assert.equal(mergeNextIsRow(once, 0), false);
   const twice = mergeNext(once, 0)!;
-  assert.deepEqual(twice.slice(0, 7), grid(["a", "b", "x", "c", "d", "e"], { row: 6, rows: [2, 1, 3], caps: ["", "", "叉", "", "", ""], cap: "上" }));
+  assert.deepEqual(twice.slice(0, 7), grid(["a", "b", "x", "c", "d", "e"], { row: 6, rows: [3, 3], caps: ["", "", "叉", "", "", ""], cap: "上" }));
+  // 本来就是多行拼图：各自的行照旧
+  const g = [...grid(["a", "b", "c"], { row: 3, rows: [2, 1] }), "", I("x")];
+  assert.equal(mergeNextIsRow(g, 0), false);
+  assert.deepEqual(mergeNext(g, 0), grid(["a", "b", "c", "x"], { row: 4, rows: [2, 1, 1] }));
   assert.equal(nextMergeable([I("a"), "文字", I("b")], 0), null, "中间有文字");
   assert.equal(nextMergeable([I("a"), "", I("b"), M({ wrap: "left" })], 0), null, "环绕的不合");
   assert.deepEqual(names(twice), ["a", "b", "x", "c", "d", "e"]);

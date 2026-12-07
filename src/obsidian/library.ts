@@ -26,6 +26,8 @@ export type Group = "none" | "folder" | "month" | "type";
 
 export interface LibraryHost {
   convertOpts(): ConvertOpts;
+  /** 设置里的文件名模板（批量改名用） */
+  nameTemplate(): string;
   /** 最近用过的笔记编辑器（插入到笔记用） */
   lastMarkdown(): Promise<MarkdownView | null>;
   /** 最近用过的笔记（「本篇笔记」范围用）；不用加载没打开过的标签页 */
@@ -512,7 +514,7 @@ export class LibraryView extends ItemView {
       btn(t.libraryInsert, "mod-cta ggi-lib-insert", () => void this.insert(files));
       btn(files.length > 1 ? t.libraryRenameMany : t.libraryRename, "ggi-lib-rename", () => this.rename(files));
       btn(t.libraryMove, "ggi-lib-move", () => this.move(files));
-      btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null).open());
+      btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open());
       btn(this.permanent() ? t.libraryDelete : t.libraryTrash, "mod-warning ggi-lib-trash", () => this.trash(files));
     };
     if (picked.length > 1) {
@@ -582,7 +584,7 @@ export class LibraryView extends ItemView {
     if (files.length === 1) m.addItem((i) => i.setTitle(t.view).setIcon("maximize-2").onClick(() => this.view(files[0])));
     m.addItem((i) => i.setTitle(files.length > 1 ? t.libraryRenameMany : t.libraryRename).setIcon("pencil").onClick(() => this.rename(files)));
     m.addItem((i) => i.setTitle(t.libraryMove).setIcon("folder-input").onClick(() => this.move(files)));
-    m.addItem((i) => i.setTitle(t.batchOpen).setIcon("layers").onClick(() => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null).open()));
+    m.addItem((i) => i.setTitle(t.batchOpen).setIcon("layers").onClick(() => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open()));
     if (files.length === 1) this.app.workspace.trigger("file-menu", m, files[0], "gogoga-image-library", this.leaf);
     m.addItem((i) =>
       i

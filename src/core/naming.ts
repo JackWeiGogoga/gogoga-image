@@ -1,6 +1,7 @@
 /**
  * 粘贴、拖入图片的文件名模板。
- * 变量：{笔记名} {日期} {时间} {原名} {序号} {md5:8}（英文别名 {note} {date} {time} {name} {seq} {md5:8}）。
+ * 变量：{笔记名} {日期} {时间} {原名} {序号} {随机数} {md5:8}（英文别名 {note} {date} {time} {name} {seq} {random} {md5:8}）。
+ * {随机数} 默认 6 位小写字母和数字，{随机数:8} 指定位数（B 站反馈：用 {序号} 怕和别的改名插件打架）。
  * {序号} 两位起，从 01 开始找没被占用的；模板里没有 {序号} 时重名在后面加 -2、-3。
  */
 
@@ -50,6 +51,10 @@ export function renderName(tpl: string, v: NameVars, seq: number): string {
       case "序号":
       case "seq":
         return pad(seq);
+      case "随机数":
+      case "随机":
+      case "random":
+        return randomId(arg ? Math.max(1, Math.min(32, Number(arg))) : 6);
       case "md5": {
         hash ??= md5(v.bytes ?? new Uint8Array());
         const n = arg ? Math.max(1, Math.min(32, Number(arg))) : 32;
@@ -77,6 +82,71 @@ export function pickName(tpl: string, v: NameVars, exists: (base: string) => boo
   if (!exists(base)) return base;
   for (let i = 2; i < 10000; i++) if (!exists(`${base}-${i}`)) return `${base}-${i}`;
   return `${base}-${Date.now()}`;
+}
+
+/**
+ * 名字是不是已经按模板起的（批量改名时跳过这些，免得序号被重排）。
+ * {笔记名} 要等于 note；{日期} 8 位数字、{时间} 6 位、{序号} 两位以上、{原名} 任意、{md5:n} n 位十六进制；
+ * 模板里没有 {序号} 时重名会加 -2、-3，也算符合
+ */
+export function matchesTemplate(tpl: string, base: string, note: string): boolean {
+  const src = tpl.trim() || DEFAULT_TEMPLATE;
+  const frags: string[] = [];
+  // 先把变量换成占位符，和 renderName 一样整体清洗一遍，再换成正则片段
+  const marked = src.replace(/\{([^{}:]+)(?::(\d+))?\}/g, (all, key: string, arg?: string) => {
+    let f: string | null;
+    switch (key.toLowerCase()) {
+      case "笔记名":
+      case "note":
+        f = escapeRe(note.replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-").replace(/-{2,}/g, "-"));
+        break;
+      case "日期":
+      case "date":
+        f = "\\d{8}";
+        break;
+      case "时间":
+      case "time":
+        f = "\\d{6}";
+        break;
+      case "原名":
+      case "name":
+        f = ".+";
+        break;
+      case "序号":
+      case "seq":
+        f = "\\d{2,}";
+        break;
+      case "随机数":
+      case "随机":
+      case "random":
+        f = `[0-9a-z]{${arg ? Math.max(1, Math.min(32, Number(arg))) : 6}}`;
+        break;
+      case "md5":
+        f = `[0-9a-f]{${arg ? Math.max(1, Math.min(32, Number(arg))) : 32}}`;
+        break;
+      default:
+        f = null;
+    }
+    if (f === null) return all;
+    frags.push(f);
+    return `\uE000${frags.length - 1}\uE000`;
+  });
+  const clean = sanitize(marked);
+  const re = escapeRe(clean).replace(/\uE000(\d+)\uE000/g, (_a, i: string) => `(?:${frags[Number(i)]})`);
+  const dup = hasSeq(src) ? "" : "(?:-\\d+)?";
+  return new RegExp(`^${re}${dup}$`, "u").test(base);
+}
+
+/** n 位小写字母和数字 */
+export function randomId(n: number): string {
+  const abc = "0123456789abcdefghijklmnopqrstuvwxyz";
+  const b = new Uint8Array(n);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => abc[x % 36]).join("");
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export interface FolderVars {

@@ -227,13 +227,29 @@ export function nextMergeable(lines: string[], start: number): Block | null {
 }
 
 /** 和下面的图片合成一块拼图：各自原来的行照旧（单图自己一行），中间的空行去掉；整块题注接起来 */
+function mergeIsRow(a: Block, b: Block): boolean {
+  return rowsOf(a.meta, a.imgs.length).length === 1 && rowsOf(b.meta, b.imgs.length).length === 1 && a.imgs.length + b.imgs.length <= MAX_ROW;
+}
+
+/** 「和下面的图片合成」会不会排成一行（菜单上叫「并排」还是「合成拼图」） */
+export function mergeNextIsRow(lines: string[], start: number): boolean {
+  const b = nextMergeable(lines, start);
+  return !!b && mergeIsRow(find(lines, start), b);
+}
+
+/**
+ * 和下面隔着空行的图片合成一块（群友 12-07：两张单图合成后只是上下间隙变小，以为是并排）：
+ * 两块都只有一行、合起来不超过一行的上限时并排成一行，不然上下拼成多行拼图
+ */
 export function mergeNext(lines: string[], start: number): string[] | null {
   const a = find(lines, start);
   const b = nextMergeable(lines, start);
   if (!b) return null;
   const whole = (x: Block) => (x.imgs.length > 1 ? x.meta.cap?.trim() ?? "" : "");
   const cap = [whole(a), whole(b)].filter((c) => c).join(" · ");
-  const meta: Meta = { ...a.meta, rows: [...rowsOf(a.meta, a.imgs.length), ...rowsOf(b.meta, b.imgs.length)], caps: [...capsOf(a), ...capsOf(b)], cols: undefined, cap: cap || undefined };
+  // 两块都只有一行、合起来一行放得下：排成一行（并排）；不然各自的行照旧，上下拼成多行拼图
+  const rows = mergeIsRow(a, b) ? undefined : [...rowsOf(a.meta, a.imgs.length), ...rowsOf(b.meta, b.imgs.length)];
+  const meta: Meta = { ...a.meta, rows, caps: [...capsOf(a), ...capsOf(b)], cols: undefined, cap: cap || undefined };
   const next = emit([...a.imgs, ...b.imgs].map((i) => i.raw), meta);
   return [...lines.slice(0, a.start), ...next, ...lines.slice(lastLine(b) + 1)];
 }

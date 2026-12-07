@@ -95,12 +95,14 @@ function applyRow(row: HTMLElement, block: Block): void {
   // 格子宽 = 行宽 × grow / sum，格子高 = 行宽 / sum（等高）；图片 cover 铺满格子，
   // 第 i 张不放大 ⇔ 格子宽 ≤ 原图宽 且 格子高 ≤ 原图高（= 原图宽 / 宽高比 r）⇔ 行宽 ≤ 原图宽 × sum / max(grow, r)，取最小的
   let cap = Infinity;
+  row.toggleClass("has-cols", !!cols);
   const fig = row.parentElement;
   cells.forEach((c, i) => {
     const grow = cols ? (cols[i] / cs) * sum : r[i];
     c.style.setProperty("--ggi-grow", String(grow));
     fig?.querySelector<HTMLElement>(`:scope > .ggi-caps > .ggi-cap[data-i="${c.dataset.i}"]`)?.style.setProperty("--ggi-grow", String(grow));
-    c.style.setProperty("--ggi-ar", String(grow));
+    // 拖过缝（有 cols）：每张按自己的宽高比、整张缩放，不裁切（B 站 南方北北南：拖缝像是把图片内容裁小了）；没拖过时等高排满
+    c.style.setProperty("--ggi-ar", String(cols ? r[i] : grow));
     const nw = Number(c.dataset.nw) || 0;
     // 原图宽还不知道（没加载完、找不到的图）：不限
     cap = nw > 0 && grow > 0 ? Math.min(cap, (nw * sum) / Math.max(grow, r[i])) : NaN;
