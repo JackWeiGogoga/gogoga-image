@@ -1,4 +1,4 @@
-import { type App, debounce, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
+import { type App, debounce, type Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { t } from "./i18n";
 import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/live-preview";
@@ -12,6 +12,8 @@ import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Tar
 import { BatchModal } from "./obsidian/batch";
 import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
 import { InsertModal } from "./obsidian/insert-modal";
+import { UniformModal } from "./obsidian/uniform-modal";
+import { expandInline, findBlocks } from "./core/blocks";
 import { initTiles, pruneTiles, stopTiles, tileCount } from "./obsidian/tiles";
 import { initThumbs, pruneThumbs, stopThumbs, thumbCount } from "./obsidian/thumbs";
 import { initOrigins, pruneOrigins, renameOrigin, stopOrigins } from "./obsidian/origins";
@@ -174,6 +176,25 @@ export default class GogogaImage extends Plugin {
             .setIcon("images")
             .onClick(() => new BatchModal(this.app, this.convertOpts(), { kind: "note", note: file }, file, this.settings.template).open()),
         );
+        menu.addItem((i) => i.setSection("action").setTitle(t.menuUniform).setIcon("ruler").onClick(() => new UniformModal(this.app, file).open()));
+      }),
+    );
+    // 统一图片尺寸和对齐（#6）：选了文字就只改选中的几行里的图
+    this.addCommand({
+      id: "uniform-images",
+      name: t.cmdUniform,
+      editorCheckCallback: (checking, editor, ctx) => {
+        if (!ctx.file) return false;
+        if (!checking) new UniformModal(this.app, ctx.file, selRange(editor)).open();
+        return true;
+      },
+    });
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor, ctx) => {
+        const range = selRange(editor);
+        const file = ctx.file;
+        if (!range || !file || !hasImages(editor.getValue().split("\n"), range)) return;
+        menu.addItem((i) => i.setSection("action").setTitle(t.menuUniformSel).setIcon("ruler").onClick(() => new UniformModal(this.app, file, range).open()));
       }),
     );
     this.addCommand({ id: "cleanup-unused", name: t.cmdCleanup, callback: () => void this.openLibrary("unused") });
@@ -597,4 +618,20 @@ class ImageSettingTab extends PluginSettingTab {
       new Setting(box).addButton((b) => b.setButtonText(t.conflictOpen).onClick(() => openCommunityPlugins(this.app)));
     }
   }
+}
+
+/** 编辑器里选中的几行（含两头）；没选东西 undefined */
+function selRange(editor: Editor): { from: number; to: number } | undefined {
+  if (!editor.somethingSelected()) return undefined;
+  const a = editor.getCursor("from").line;
+  const b = editor.getCursor("to");
+  // 选到下一行开头（三击选行）不算那一行
+  const to = b.ch === 0 && b.line > a ? b.line - 1 : b.line;
+  return { from: a, to };
+}
+
+/** 这几行里有没有图片块 */
+function hasImages(lines: string[], range: { from: number; to: number }): boolean {
+  const ex = expandInline(lines);
+  return findBlocks(ex.lines).some((b) => ex.map[b.start] <= range.to && ex.map[b.metaLine ?? b.end - 1] >= range.from);
 }

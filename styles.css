@@ -386,3 +386,7 @@
 .ggi-caps > .ggi-cap { flex: var(--ggi-grow, 1.5) 1 0; width: auto; min-width: 0; }
 .ggi-caps > .ggi-cap:empty { margin-top: 0; }
 .ggi-caps > input.ggi-cap-input { flex: var(--ggi-grow, 1.5) 1 0; width: auto; min-width: 0; }
+
+/* 统一图片尺寸和对齐（#6） */
+.ggi-uniform .ggi-uniform-value { width: 96px; }
+.ggi-uniform .ggi-uniform-summary { margin-top: 4px; }
