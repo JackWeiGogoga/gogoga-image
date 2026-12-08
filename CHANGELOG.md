@@ -4,6 +4,14 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- Click an image in a link's hover preview, or in an image opened in its own tab, to open it in the image viewer with zoom and pan ([#5](https://github.com/JackWeiGogoga/gogoga-image/issues/5)). On phones, images opened from a link can now be zoomed too.
+
+### Changed
+- With `{md5}` in the file name template, identical images are stored once ([#4](https://github.com/JackWeiGogoga/gogoga-image/issues/4)): pasting or dropping the same image again reuses the existing file instead of saving "xxx-2".
+- When batch renaming with an `{md5}` template, images identical to one already in the same folder (such as old "xxx-2" copies) are left as they are, and afterwards you're asked whether to merge them: links in notes and canvases are pointed at the kept image and the duplicates go to the trash.
+
+
 ## [0.11.0] - 2026-12-08
 
 ### Added

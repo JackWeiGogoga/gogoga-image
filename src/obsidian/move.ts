@@ -70,6 +70,29 @@ export async function moveImage(app: App, file: TFile, newPath: string): Promise
   }
   await ensureFolder(app, folderOf(target));
   await app.vault.rename(file, target);
+  return relinkAll(app, refs, canvases, oldPath, file);
+}
+
+/**
+ * 合并内容相同的两张图（#4 批量改名时发现的重复）：指向 dup 的链接都改指向 keep，dup 移进回收站（按 Obsidian 的删除设置）。
+ * 返回改了几篇
+ */
+export async function mergeImage(app: App, dup: TFile, keep: TFile): Promise<number> {
+  if (dup === keep) return 0;
+  const oldPath = dup.path;
+  const refs = collectRefs(app, dup);
+  const canvases: TFile[] = [];
+  for (const f of app.vault.getFiles()) {
+    if (f.extension !== "canvas") continue;
+    if ((await app.vault.cachedRead(f)).includes(JSON.stringify(oldPath).slice(1, -1))) canvases.push(f);
+  }
+  const n = await relinkAll(app, refs, canvases, oldPath, keep);
+  await app.fileManager.trashFile(dup);
+  return n;
+}
+
+/** 把记下的那些链接（原来指向 oldPath）改成指向 file */
+async function relinkAll(app: App, refs: Map<string, Ref[]>, canvases: TFile[], oldPath: string, file: TFile): Promise<number> {
   let n = 0;
   for (const [src, list] of refs) {
     const note = app.vault.getAbstractFileByPath(src);

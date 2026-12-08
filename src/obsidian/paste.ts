@@ -6,13 +6,13 @@
 
 import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { extOfMime, pickName, renderFolder } from "../core/naming";
+import { extOfMime, findSame, pickName, renderFolder } from "../core/naming";
 import { joinPasted, pastedLines } from "../core/insert";
 import type { ConvertOpts } from "../core/convert";
 import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
 import { t } from "../i18n";
 import { convert } from "./convert";
-import { ensureFolder, folderOf, toBuffer } from "./files";
+import { ensureFolder, folderOf, sameBytes, toBuffer } from "./files";
 import { recordOrigin } from "./origins";
 
 const IMG_NAME = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif|tiff?)$/i;
@@ -54,7 +54,15 @@ export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, o
   const folder = await saveFolder(o, note, date, ext);
   await ensureFolder(app, folder);
   const at = (b: string) => (folder ? `${folder}/${b}.${ext}` : `${b}.${ext}`);
-  const base = pickName(o.template(), { note: note.basename, date, orig: orig || "image", bytes }, (b) => !!app.vault.getAbstractFileByPath(at(b)));
+  const vars = { note: note.basename, date, orig: orig || "image", bytes };
+  // 名字里有 {md5}、同名的那张内容也一样：直接用它，不再存一份带 -2 的（#4）
+  const fileAt = (b: string) => {
+    const f = app.vault.getAbstractFileByPath(at(b));
+    return f instanceof TFile ? f : null;
+  };
+  const same = await findSame(o.template(), vars, fileAt, (f) => sameBytes(app, f, bytes));
+  if (same) return same;
+  const base = pickName(o.template(), vars, (b) => !!app.vault.getAbstractFileByPath(at(b)));
   return app.vault.createBinary(at(base), toBuffer(bytes));
 }
 

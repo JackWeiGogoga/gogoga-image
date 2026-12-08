@@ -745,7 +745,7 @@ export class PromptModal extends Modal {
   }
 }
 
-class ConfirmModal extends Modal {
+export class ConfirmModal extends Modal {
   constructor(
     app: ItemView["app"],
     private readonly title: string,

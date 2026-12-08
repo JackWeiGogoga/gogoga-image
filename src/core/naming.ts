@@ -68,6 +68,27 @@ export function renderName(tpl: string, v: NameVars, seq: number): string {
 }
 
 /**
+ * 模板里有 {md5} 时，按模板会起成的名字（含重名加的 -2、-3，或各个序号）里，找一张内容完全相同的已有图片（#4）：
+ * 找到就复用它，不再存一份。fileAt(name) 给出文件夹里叫这个名字的文件（没有为 null），same(f) 比内容。
+ * 名字一个个往后试，碰到第一个空位就停
+ */
+export async function findSame<T>(tpl: string, v: NameVars, fileAt: (base: string) => T | null, same: (f: T) => Promise<boolean>): Promise<T | null> {
+  if (!/\{md5/i.test(tpl)) return null;
+  const seq = hasSeq(tpl);
+  const base = renderName(tpl, v, 1);
+  for (let i = 1; i < 10000; i++) {
+    const name = seq ? renderName(tpl, v, i) : i === 1 ? base : `${base}-${i}`;
+    const f = fileAt(name);
+    if (f === null) {
+      if (seq || i > 1) return null;
+      continue; // 原名空着，-2、-3 上可能还有（原来那张被删、改名过）
+    }
+    if (await same(f)) return f;
+  }
+  return null;
+}
+
+/**
  * 找一个没被占用的名字：exists(name) 判断「文件夹里已有 name.ext」。
  * 有 {序号} 就从 01 往上数；没有就先试原样，再加 -2、-3……
  */

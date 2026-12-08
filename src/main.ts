@@ -4,6 +4,7 @@ import { t } from "./i18n";
 import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/live-preview";
 import { layoutSig, readingProcessor } from "./obsidian/reading";
 import { readingMenuHandler } from "./obsidian/reading-menu";
+import { clickViewHandler } from "./obsidian/click-view";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
 import { hookAttachCommand, localize, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFor } from "./obsidian/paste";
@@ -141,6 +142,10 @@ export default class GogogaImage extends Plugin {
     const readingMenu = readingMenuHandler({ app: this.app, enabled: () => this.settings.reading, widgets: host });
     this.registerDomEvent(activeDocument, "contextmenu", readingMenu, true);
     this.registerEvent(this.app.workspace.on("window-open", (w) => this.registerDomEvent(w.doc, "contextmenu", readingMenu, true)));
+    // 悬停预览、图片标签页里点图片看大图（#5）
+    const clickView = clickViewHandler();
+    this.registerDomEvent(activeDocument, "click", clickView, true);
+    this.registerEvent(this.app.workspace.on("window-open", (w) => this.registerDomEvent(w.doc, "click", clickView, true)));
     // 别的插件（gogoga Table 格子里粘图）调这个，按图片插件的命名、格式设置存
     this.api = { savePasted: (file: File, sourcePath: string) => savePastedFor(po, file, sourcePath) };
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));

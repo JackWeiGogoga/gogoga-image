@@ -102,3 +102,12 @@ export async function copyBase64(app: App, f: TFile): Promise<boolean> {
 export function isFile(x: unknown): x is TFile {
   return x instanceof TFile;
 }
+
+/** 文件内容和这段字节是不是完全一样（先比大小，一样再逐字节比） */
+export async function sameBytes(app: App, f: TFile, bytes: Uint8Array): Promise<boolean> {
+  if (f.stat.size !== bytes.length) return false;
+  const a = new Uint8Array(await app.vault.readBinary(f));
+  if (a.length !== bytes.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== bytes[i]) return false;
+  return true;
+}

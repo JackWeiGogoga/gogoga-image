@@ -10,13 +10,14 @@
 import { type App, Modal, normalizePath, Notice, Setting, TFile, TFolder } from "obsidian";
 import { canProcess, type ConvertOpts, type LimitMode, type Target } from "../core/convert";
 import { readPngText } from "../core/png-meta";
-import { DEFAULT_TEMPLATE, matchesTemplate, pickName } from "../core/naming";
+import { DEFAULT_TEMPLATE, findSame, matchesTemplate, pickName } from "../core/naming";
 import { META_KEY } from "../core/shapes";
 import { t } from "../i18n";
 import { fmtSize, IMAGE_EXT } from "./cleanup";
 import { convert } from "./convert";
-import { folderOf, freePath, overwriteKeepingTrash } from "./files";
-import { moveImage } from "./move";
+import { folderOf, freePath, overwriteKeepingTrash, sameBytes } from "./files";
+import { ConfirmModal } from "./library";
+import { mergeImage, moveImage } from "./move";
 
 export type Scope = { kind: "note"; note: TFile } | { kind: "folder"; folder: string } | { kind: "vault" } | { kind: "files"; files: TFile[] };
 
@@ -29,6 +30,8 @@ export interface BatchResult {
   renamed: number;
   /** 要改名、但名字已符合模板（或没有笔记用到）没改的 */
   nameKept: number;
+  /** 模板有 {md5} 时，和同文件夹里已有图片内容完全一样的（#4）：没改名，等用户确认合并 */
+  dups: { dup: TFile; keep: TFile }[];
 }
 
 export interface RenameOpts {
@@ -84,21 +87,36 @@ function ownerNote(app: App, f: TFile, prefer?: TFile | null): TFile | null {
   return null;
 }
 
-/** 按模板改名一张：改了返回 true；名字已符合模板、模板要笔记名但没有笔记用到它，返回 false */
-export async function renameOne(app: App, f: TFile, template: string, prefer?: TFile | null): Promise<boolean> {
+/**
+ * 按模板改名一张：改了返回 true；名字已符合模板、模板要笔记名但没有笔记用到它，返回 false。
+ * 模板有 {md5}、同文件夹里已有一张内容完全一样的（按模板会撞名的那张）：不改名，记进 dups，返回 false（#4）
+ */
+export async function renameOne(app: App, f: TFile, template: string, prefer?: TFile | null, dups?: BatchResult["dups"]): Promise<boolean> {
   const tpl = template.trim() || DEFAULT_TEMPLATE;
   const note = ownerNote(app, f, prefer);
   if (!note && /\{(笔记名|note)\}/i.test(tpl)) return false;
   const noteName = note?.basename ?? "";
-  if (matchesTemplate(tpl, f.basename, noteName)) return false;
   const folder = folderOf(f.path);
   const at = (b: string) => normalizePath(folder ? `${folder}/${b}.${f.extension}` : `${b}.${f.extension}`);
   const bytes = /\{md5/i.test(tpl) ? new Uint8Array(await app.vault.readBinary(f)) : undefined;
-  // {日期}{时间} 用图片的创建时间（不是今天）
+  const vars = { note: noteName, date: new Date(f.stat.ctime), orig: f.basename, bytes };
   // 同一文件夹里同名的（不管后缀）都算占用：不出现「周报-01.png」和「周报-01.gif」两张
   const dir = folder ? app.vault.getAbstractFileByPath(folder) : app.vault.getRoot();
-  const taken = new Set((dir instanceof TFolder ? dir.children : []).filter((x): x is TFile => x instanceof TFile && x !== f).map((x) => x.basename));
-  const base = pickName(tpl, { note: noteName, date: new Date(f.stat.ctime), orig: f.basename, bytes }, (b) => taken.has(b));
+  const siblings = (dir instanceof TFolder ? dir.children : []).filter((x): x is TFile => x instanceof TFile && x !== f);
+  // 先查重复：已经叫「xxx-2」的副本名字也算符合模板，放在 matchesTemplate 前面才找得到
+  if (bytes && dups) {
+    // 自己也在候选里：排在前面的那张留下（「abc」和「abc-2」一样时留「abc」），轮到自己就不算重复
+    const same = [f, ...siblings].filter((x) => x.extension === f.extension);
+    const keep = await findSame(tpl, vars, (b) => same.find((x) => x.basename === b) ?? null, async (x) => x === f || (await sameBytes(app, x, bytes)));
+    if (keep && keep !== f) {
+      dups.push({ dup: f, keep });
+      return false;
+    }
+  }
+  if (matchesTemplate(tpl, f.basename, noteName)) return false;
+  // {日期}{时间} 用图片的创建时间（不是今天）
+  const taken = new Set(siblings.map((x) => x.basename));
+  const base = pickName(tpl, vars, (b) => taken.has(b));
   if (base === f.basename) return false;
   await moveImage(app, f, at(base));
   return true;
@@ -110,7 +128,7 @@ function wantsConvert(o: ConvertOpts, f: TFile): boolean {
 }
 
 export async function runBatch(app: App, files: TFile[], o: ConvertOpts, progress?: (i: number, n: number) => boolean, rename?: RenameOpts & { prefer?: TFile | null }): Promise<BatchResult> {
-  const r: BatchResult = { done: 0, skipped: 0, failed: [], saved: 0, renamed: 0, nameKept: 0 };
+  const r: BatchResult = { done: 0, skipped: 0, failed: [], saved: 0, renamed: 0, nameKept: 0, dups: [] };
   for (let i = 0; i < files.length; i++) {
     if (progress && !progress(i, files.length)) break;
     const f = files[i];
@@ -124,8 +142,9 @@ export async function runBatch(app: App, files: TFile[], o: ConvertOpts, progres
         }
       }
       if (rename) {
-        if (await renameOne(app, f, rename.template, rename.prefer)) r.renamed++;
-        else r.nameKept++;
+        const before = r.dups.length;
+        if (await renameOne(app, f, rename.template, rename.prefer, r.dups)) r.renamed++;
+        else if (r.dups.length === before) r.nameKept++;
       }
     } catch (err) {
       console.error("[gogoga-image] batch failed", f.path, err);
@@ -327,12 +346,14 @@ export class BatchModal extends Modal {
       converting && r.skipped ? t.batchSkipped(r.skipped) : "",
       this.rename ? t.batchRenamed(r.renamed) : "",
       this.rename && r.nameKept ? t.batchNameKept(r.nameKept) : "",
+      r.dups.length ? t.batchDupsFound(r.dups.length) : "",
       r.failed.length ? t.batchFailed(r.failed.length) : "",
     ]
       .filter(Boolean)
       .join("\n");
     new Notice(msg + (r.failed.length ? "\n" + r.failed.slice(0, 8).join("\n") : ""), r.failed.length ? 12000 : 6000);
     this.close();
+    if (r.dups.length) confirmMerge(this.app, r.dups);
   }
 }
 
@@ -346,4 +367,21 @@ function orderInNote(app: App, note: TFile, files: TFile[]): TFile[] {
     if (f && !pos.has(f.path)) pos.set(f.path, pos.size);
   }
   return [...files].sort((a, b) => (pos.get(a.path) ?? 1e9) - (pos.get(b.path) ?? 1e9));
+}
+
+/** 批量改名找到内容相同的图（#4）：问一下再合并，链接改指向留下的那张，重复的进回收站 */
+export function confirmMerge(app: App, dups: BatchResult["dups"]): void {
+  new ConfirmModal(app, t.batchDupsTitle, t.batchDupsDesc(dups.length), t.batchDupsOk(dups.length), async () => {
+    let n = 0;
+    let notes = 0;
+    for (const { dup, keep } of dups) {
+      try {
+        notes += await mergeImage(app, dup, keep);
+        n++;
+      } catch (err) {
+        console.error("[gogoga-image] merge failed", dup.path, err);
+      }
+    }
+    new Notice(t.batchDupsMerged(n, notes));
+  }).open();
 }
