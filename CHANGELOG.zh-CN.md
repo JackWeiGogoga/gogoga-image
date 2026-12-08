@@ -4,6 +4,11 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
+### 新增
+- 统一图片尺寸和对齐（[#6](https://github.com/JackWeiGogoga/gogoga-image/issues/6)）：命令「统一图片尺寸和对齐」、笔记右键菜单「统一本篇图片尺寸和对齐」，选中一段文字后编辑器右键「统一选中图片的尺寸和对齐」只改选中的几行。可以等宽、等高（按每张图的原比例算出宽度，不会拉变形），也可以统一成左对齐、居中、右对齐；窗口里先显示会改动几张。并排、拼图里的图本来就等高铺满，只改对齐；文字环绕的图、列表里的图不改对齐。⌘Z 一步撤回。
+
 ## [0.12.0] - 2026-12-08
 
 ### 新增
@@ -181,7 +186,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...HEAD
+[0.13.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...0.13.0
 [0.12.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.11.0...0.12.0
 [0.11.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.3...0.11.0
 [0.10.3]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...0.10.3

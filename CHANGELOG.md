@@ -4,6 +4,11 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
+### Added
+- Make image sizes and alignment uniform ([#6](https://github.com/JackWeiGogoga/gogoga-image/issues/6)): the command "Make image sizes and alignment uniform", **Make image sizes and alignment uniform in this note** in a note's menu, and, with text selected, **Make selected images uniform in size and alignment** in the editor's right-click menu (only the selected lines change). Give every image the same width or the same height (the width is worked out from each image's own proportions, so nothing is stretched), and/or the same alignment: left, center or right. The window shows how many images will change first. Side-by-side rows and grids already share a height and fill the row, so only their alignment changes; wrapped images and images in lists keep their alignment. One Cmd/Ctrl+Z undoes it all.
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
@@ -181,7 +186,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...HEAD
+[0.13.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...0.13.0
 [0.12.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.11.0...0.12.0
 [0.11.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.3...0.11.0
 [0.10.3]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...0.10.3
