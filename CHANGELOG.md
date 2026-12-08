@@ -4,6 +4,10 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- Right-clicking an image in Reading view now opens a menu ([#3](https://github.com/JackWeiGogoga/gogoga-image/issues/3)); images in side-by-side rows, grids and web images used to show nothing. It has Copy image and View image (switch to the note's other images with the arrow keys). Images in the vault also get Copy as Base64, Edit image, rotate, Annotate, Resize original, Perspective correction, plus the usual Open in new tab, Rename and so on.
+- Web images get "Copy image link" and "Download to vault" in both Reading view and the editor. Downloading saves the image to the attachment location with your naming template and switches this image's link to the local file; in the editor ⌘Z undoes it.
+
 ## [0.10.3] - 2026-12-08
 
 ### Added

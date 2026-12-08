@@ -54,6 +54,8 @@ export class WidgetHost {
   /** 标注的颜色、粗细（记在设置里） */
   annotPrefs: () => AnnotPrefs = () => ({ color: "#e5373b", size: 1 });
   saveAnnotPrefs: (p: AnnotPrefs) => void = () => undefined;
+  /** 下载一张网络图片存进库，把这篇笔记里指向它的链接换成本地图片（main 接上粘贴转存那套） */
+  localizeOne: (note: TFile, url: string) => Promise<boolean> = () => Promise.resolve(false);
 
   constructor(readonly app: App, blocksOf: (view: EditorView) => BlockPos[]) {
     this.blocksOf = blocksOf;
@@ -658,6 +660,13 @@ export class WidgetHost {
           .setIcon("binary")
           .onClick(() => void copyBase64(this.app, file).then((ok) => new Notice(ok ? t.copied : t.copyFailed))),
       );
+    // 网络图片：复制链接、下载到库里（换成本地链接，⌘Z 撤回）
+    const web = !file && img.kind === "md" && /^https?:\/\//i.test(img.target) ? img.target : null;
+    if (web) {
+      m.addItem((i) => i.setSection("ggi-view").setTitle(t.copyImageLink).setIcon("link").onClick(() => void navigator.clipboard.writeText(web).then(() => new Notice(t.copied))));
+      const note = this.app.vault.getFileByPath(sourcePath);
+      if (note) m.addItem((i) => i.setSection("ggi-edit").setTitle(t.downloadImage).setIcon("download").onClick(() => void this.localizeOne(note, web)));
+    }
     m.addItem((i) =>
       i
         .setSection("ggi-view")
@@ -1103,7 +1112,7 @@ function showDrop(mark: HTMLElement, d: Drop | null): void {
 }
 
 /** Obsidian 自己的界面文字（和原生菜单一字不差，跟着 Obsidian 的语言）；拿不到用我们的 */
-function obsidianText(key: string, fallback: string): string {
+export function obsidianText(key: string, fallback: string): string {
   try {
     const i18 = (window as unknown as { i18next?: { t(k: string): unknown } }).i18next;
     const s = i18?.t(key);
@@ -1157,7 +1166,7 @@ function closeMenus(e: PointerEvent): void {
  * 以前从页面上显示的那张画到 canvas：库里图片的地址（app://…）和页面不同源，canvas 被当成「跨源污染」，导出 PNG 报错，
  * 提示「复制失败」（群友 12-07）。读文件得到的 blob 是同源的，没有这个问题；网络图片还按原来的办法
  */
-async function copyImage(app: App, file: TFile | null, shown: HTMLImageElement): Promise<void> {
+export async function copyImage(app: App, file: TFile | null, shown: HTMLImageElement): Promise<void> {
   try {
     let blob: Blob | null = null;
     if (file) {

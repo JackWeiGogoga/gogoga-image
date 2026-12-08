@@ -3,9 +3,10 @@ import type { EditorView } from "@codemirror/view";
 import { t } from "./i18n";
 import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/live-preview";
 import { layoutSig, readingProcessor } from "./obsidian/reading";
+import { readingMenuHandler } from "./obsidian/reading-menu";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
-import { hookAttachCommand, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFor } from "./obsidian/paste";
+import { hookAttachCommand, localize, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFor } from "./obsidian/paste";
 import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Target } from "./core/convert";
 import { BatchModal } from "./obsidian/batch";
 import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
@@ -130,6 +131,16 @@ export default class GogogaImage extends Plugin {
       row: () => this.settings.pasteRow,
     };
     this.pasteOpts = po;
+    // 单张网络图片下载到库里（编辑 / 阅读模式右键「下载到本地」）：和整篇转存同一套命名、格式、保存位置
+    host.localizeOne = async (note, url) => {
+      const r = await localize(po, note, [url]);
+      if (r.ok) new Notice(t.downloaded);
+      return r.ok > 0;
+    };
+    // 阅读视图里右键图片（#3）：捕获阶段接管，先于 Obsidian 自己的文件菜单
+    const readingMenu = readingMenuHandler({ app: this.app, enabled: () => this.settings.reading, widgets: host });
+    this.registerDomEvent(activeDocument, "contextmenu", readingMenu, true);
+    this.registerEvent(this.app.workspace.on("window-open", (w) => this.registerDomEvent(w.doc, "contextmenu", readingMenu, true)));
     // 别的插件（gogoga Table 格子里粘图）调这个，按图片插件的命名、格式设置存
     this.api = { savePasted: (file: File, sourcePath: string) => savePastedFor(po, file, sourcePath) };
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));
