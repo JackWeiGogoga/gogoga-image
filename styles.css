@@ -138,7 +138,9 @@
 .markdown-source-view.mod-cm6 .cm-line.ggi-wrap-li { display: flow-root; }
 .markdown-source-view.mod-cm6 .cm-line.ggi-li-fix { text-indent: calc(var(--ggi-li) * -1) !important; padding-inline-start: var(--ggi-li) !important; }
 /* 环绕块注释下面 Linter 插的空行：收起来，旁边第一行字和图片顶齐（图片 #2）；光标在这一行时照常显示 */
-.markdown-source-view.mod-cm6 .cm-line.ggi-wrap-gap:not(.cm-active) { height: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; }
+/* 选中图片时光标停在块后面一行，正好是这个空行（成了当前行）：照样收起，不然点图片时文字往下跳（图片 #2 第三轮） */
+.markdown-source-view.mod-cm6 .cm-line.ggi-wrap-gap:not(.cm-active),
+.markdown-source-view.mod-cm6 .cm-editor.ggi-has-selected .cm-line.ggi-wrap-gap { height: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; }
 
 /* 触屏：手柄和缝自己处理拖动（不让页面滚），按钮、手柄放大好点 */
 .ggi-handle, .ggi-gap { touch-action: none; }

@@ -4,6 +4,11 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-08
+
+### 修复
+- 用 Linter 排过版的环绕图片：在实时预览里点图片时，注释下面那个空行不会再冒出来，旁边的文字不再往下跳一行又跳回去（用户反馈）。用方向键把光标移到那一行时照常显示，可以在那里打字。
+
 ## [0.10.1] - 2026-12-07
 
 ### 修复
@@ -152,7 +157,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...HEAD
+[0.10.2]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.1...0.10.2
 [0.10.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.0...0.10.1
 [0.10.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...0.10.0
 [0.9.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.8.0...0.9.0
