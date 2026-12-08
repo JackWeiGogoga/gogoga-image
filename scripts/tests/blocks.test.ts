@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyEdits, editMeta, findBlocks, parseImgLine, parseMeta, retargetImg, setImgWidth, writeMeta } from "../../src/core/blocks";
+import { applyEdits, belowWrap, editMeta, findBlocks, parseImgLine, parseMeta, retargetImg, setImgWidth, wrapEnd, writeMeta } from "../../src/core/blocks";
 
 const L = (s: string) => s.split("\n");
 
@@ -159,4 +159,32 @@ test("深色反色 inv：读写、和别的字段并存", () => {
   const b = findBlocks(lines)[0];
   assert.equal(b.meta.inv, true);
   assert.deepEqual(applyEdits(lines, [editMeta(b, { inv: undefined })!]), ["![[a.png]]"]);
+});
+
+test("点环绕图片下面：环绕段数设成现有段数，末尾隔一个空行加一行（B 站私信 12-08）", () => {
+  const src = L('# 题\n\n![[a.png|200]]\n<!-- gogoga-image: {"wrap":"left"} -->\n第一段。\n\n第二段\n续行\n');
+  const b = findBlocks(src)[0];
+  const r = belowWrap(src, b)!;
+  assert.deepEqual(r.lines, L('# 题\n\n![[a.png|200]]\n<!-- gogoga-image: {"wrap":"left","n":2} -->\n第一段。\n\n第二段\n续行\n\n'));
+  assert.equal(r.line, r.lines.length - 1);
+  const nb = findBlocks(r.lines)[0];
+  assert.equal(wrapEnd(r.lines, nb), -1, "阅读视图、导出不受影响");
+  assert.equal(wrapEnd(r.lines, nb, true), r.line, "实时预览里新那一行排到图片下面");
+  // 打了字就是普通的第 3 段：照常结束环绕
+  const typed = [...r.lines.slice(0, -1), "下面"];
+  assert.equal(wrapEnd(typed, findBlocks(typed)[0]), typed.length - 1);
+  // 末尾没有换行的
+  const s2 = L('![[a.png|200]]\n<!-- gogoga-image: {"wrap":"right"} -->\n旁边');
+  assert.deepEqual(belowWrap(s2, findBlocks(s2)[0])!.lines, L('![[a.png|200]]\n<!-- gogoga-image: {"wrap":"right","n":1} -->\n旁边\n\n'));
+});
+
+test("点环绕图片下面：不该管的情况", () => {
+  const noWrap = L("![[a.png|200]]\n文字\n");
+  assert.equal(belowWrap(noWrap, findBlocks(noWrap)[0]), null, "不环绕");
+  const ended = L('![[a.png|200]]\n<!-- gogoga-image: {"wrap":"left"} -->\n旁边\n\n## 标题\n');
+  assert.equal(belowWrap(ended, findBlocks(ended)[0]), null, "环绕已经在标题处结束");
+  const empty = L('![[a.png|200]]\n<!-- gogoga-image: {"wrap":"left"} -->\n\n');
+  assert.equal(belowWrap(empty, findBlocks(empty)[0]), null, "旁边没有字");
+  const plain = L('![[a.png|200]]\n<!-- gogoga-image: {"wrap":"left","n":1} -->\n旁边\n\n下面\n');
+  assert.equal(wrapEnd(plain, findBlocks(plain)[0], true), 4, "tail 不影响普通的结束位置");
 });

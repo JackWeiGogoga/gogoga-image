@@ -303,7 +303,14 @@ export class WidgetHost {
     view.focus();
     view.dispatch({ selection: { anchor }, userEvent: "select.pointer", scrollIntoView: false });
     const doc = root.ownerDocument;
+    // 挪过几像素才算拖选：按下后手抖一两像素（Windows 上按着不动也常来一次 pointermove）就从下一行开头选到图片前面，
+    // 选区把图片包进去，像选中了图片、别的插件的文字格式条也冒出来（微信反馈 12-08）
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let dragging = false;
     const move = (ev: PointerEvent): void => {
+      if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START) return;
+      dragging = true;
       const head = view.posAtCoords({ x: ev.clientX, y: ev.clientY }, false);
       view.dispatch({ selection: { anchor, head }, userEvent: "select.pointer", scrollIntoView: false });
     };

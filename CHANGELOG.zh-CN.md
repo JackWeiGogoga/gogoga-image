@@ -4,6 +4,14 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-08
+
+### 新增
+- 环绕的图片旁边的字比图片短、笔记到这里就完了时，在实时预览里点图片下面的空白，会在图片下面新起一行、光标放过去，不用再一直回车（用户反馈）。环绕段数同时记成现有的段数，⌘Z 一步撤回。
+
+### 修复
+- 点图片旁边的空白处，有时图片像被选中、别的插件的文字格式条冒出来，光标在图片前面和下一行开头之间闪（用户反馈）。原因是按下后鼠标稍微一动（Windows 上按着不动也会）就被当成拖着选文字；现在挪过几像素才算拖选。
+
 ## [0.10.2] - 2026-12-08
 
 ### 修复
@@ -157,7 +165,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.3...HEAD
+[0.10.3]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...0.10.3
 [0.10.2]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.1...0.10.2
 [0.10.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.0...0.10.1
 [0.10.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...0.10.0

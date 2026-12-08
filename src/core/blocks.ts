@@ -526,8 +526,11 @@ export function applyEdits(lines: string[], edits: LineEdit[]): string[] {
   return out;
 }
 
-/** 环绕从哪一行之后结束：n 段之后，或者下一个标题、分隔线（返回那一段开头的行号；到笔记末尾返回 -1） */
-export function wrapEnd(lines: string[], b: Block): number {
+/**
+ * 环绕从哪一行之后结束：n 段之后，或者下一个标题、分隔线（返回那一段开头的行号；到笔记末尾返回 -1）。
+ * tail：n 段已经满了、笔记末尾隔着空行还有一个空行（点图片下面加出来的，见 belowWrap），那一行也算结束（实时预览里光标停在图片下面）
+ */
+export function wrapEnd(lines: string[], b: Block, tail = false): number {
   let i = lastLine(b) + 1;
   let paras = 0;
   let inPara = false;
@@ -544,7 +547,32 @@ export function wrapEnd(lines: string[], b: Block): number {
       inPara = true;
     }
   }
+  const k = lines.length - 1;
+  if (tail && b.meta.n && paras >= b.meta.n && k > lastLine(b) + 1 && lines[k].trim() === "" && lines[k - 1].trim() === "") return k;
   return -1;
+}
+
+/**
+ * 点环绕图片下面（笔记到这里就完了、旁边的字比图片短）：注释里环绕段数设成现有的段数，末尾隔一个空行加一行，
+ * 返回改好的行和新那一行的行号；这一行在实时预览里排到图片下面（wrapEnd tail）。环绕已经在别处结束、旁边没有字时不管
+ */
+export function belowWrap(lines: string[], b: Block): { lines: string[]; line: number } | null {
+  if (!b.meta.wrap || wrapEnd(lines, b) >= 0) return null;
+  let paras = 0;
+  let inPara = false;
+  for (let i = lastLine(b) + 1; i < lines.length; i++) {
+    if (lines[i].trim() === "") inPara = false;
+    else if (!inPara) {
+      paras++;
+      inPara = true;
+    }
+  }
+  if (paras === 0) return null;
+  const edit = editMeta(b, { n: paras });
+  const out = edit ? applyEdits(lines, [edit]) : [...lines];
+  while (out.length > 0 && out[out.length - 1].trim() === "") out.pop();
+  out.push("", "");
+  return { lines: out, line: out.length - 1 };
 }
 
 /**

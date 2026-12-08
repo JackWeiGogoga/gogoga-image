@@ -4,6 +4,14 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-08
+
+### Added
+- When the text beside a wrapped image is shorter than the image and the note ends there, clicking the empty space below the image in Live Preview starts a new line under it with the cursor there, instead of pressing Enter over and over (user feedback). The number of wrapped paragraphs is set to the current count; ⌘Z undoes it in one step.
+
+### Fixed
+- Clicking the empty space beside an image sometimes looked like it selected the image, brought up another plugin's text formatting bar, and made the cursor flicker between before the image and the start of the next line (user feedback). The slightest mouse movement after pressing (or none at all on Windows) was taken as dragging to select text; now it takes a few pixels.
+
 ## [0.10.2] - 2026-12-08
 
 ### Fixed
@@ -157,7 +165,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.3...HEAD
+[0.10.3]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.2...0.10.3
 [0.10.2]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.1...0.10.2
 [0.10.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.0...0.10.1
 [0.10.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.9.0...0.10.0

@@ -13,7 +13,7 @@ import { EditorSelection, EditorState, type Extension, Prec, RangeSetBuilder, St
 import { isolateHistory } from "@codemirror/commands";
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
-import { type Block, collapseEdit, type Expanded, expandInline, findBlocks, lastLine, toReal, wrapEnd } from "../core/blocks";
+import { belowWrap, type Block, collapseEdit, type Expanded, expandInline, findBlocks, lastLine, toReal, wrapEnd } from "../core/blocks";
 import { removeImg } from "../core/ops";
 import { imageEpoch, renderBlock } from "./render";
 import type { WidgetHost } from "./widget";
@@ -150,7 +150,7 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
     }
     items.push({ from: b.from, to: b.to, deco: Decoration.replace({ block: true, widget: new BlockWidget(b.block, state.sliceDoc(b.from, b.to), path, host, lastHeight) }) });
     if (b.block.meta.wrap) {
-      const end = wrapEnd(lines, b.block);
+      const end = wrapEnd(lines, b.block, true);
       if (end >= 0) {
         const line = docLine(doc, end);
         const pad = pads.get(line.from) ?? 0;
@@ -393,6 +393,42 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
     },
   });
 
+  /**
+   * 点环绕图片下面的空白（笔记到这里就完了、旁边的字比图片短）：不然光标落到旁边最后一行末尾，只能一直回车才到图片下面
+   * （B 站私信 12-08）。在图片下面加一行、光标放过去（见 belowWrap）
+   */
+  const below = EditorView.domEventHandlers({
+    mousedown: (e, view) => {
+      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.detail > 1) return false;
+      if (!view.state.field(editorLivePreviewField, false)) return false;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(".ggi-lp, .cm-widgetBuffer, .cm-embed-block")) return false;
+      const doc = view.state.doc;
+      const end = view.coordsAtPos(doc.length);
+      if (!end || e.clientY <= end.bottom) return false;
+      const box = view.contentDOM.getBoundingClientRect();
+      if (e.clientX < box.left || e.clientX > box.right) return false;
+      const lines = docLines(doc);
+      const blocks = view.state.field(blocksField);
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i];
+        if (!b.block.meta.wrap || b.block.list) continue;
+        const fig = host.figureOf(view, b.from);
+        if (!fig) continue;
+        const r = fig.getBoundingClientRect();
+        // 只管图片底下：点在图片旁边（还在图片高度里）照常放到最后一行末尾
+        if (e.clientY <= r.bottom || r.bottom <= end.top) return false;
+        const res = belowWrap(lines, b.block);
+        if (!res) return false;
+        e.preventDefault();
+        view.focus();
+        writeLines(view, lines, res.lines, { anchor: Number.MAX_SAFE_INTEGER });
+        return true;
+      }
+      return false;
+    },
+  });
+
   const copySelected = (e: ClipboardEvent, view: EditorView, cut: boolean): boolean => {
     const sel = view.state.field(selField);
     if (!sel || !e.clipboardData) return false;
@@ -448,7 +484,7 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
     const old = view.state.field(padsField);
     for (const b of view.state.field(blocksField)) {
       if (!b.block.meta.wrap) continue;
-      const end = wrapEnd(docLines(view.state.doc), b.block);
+      const end = wrapEnd(docLines(view.state.doc), b.block, true);
       if (end < 0) continue;
       const line = docLine(view.state.doc, end);
       const fig = host.figureOf(view, b.from);
@@ -523,7 +559,7 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
 
   host.bind({ select, selField, write: writeLines });
 
-  return [blocksField, padsField, lisField, decoField, selField, keepCursorOut, keys, input, clip, viewPlugin, EditorView.editorAttributes.compute([selField], (s): Record<string, string> => (s.field(selField) ? { class: "ggi-has-selected" } : {}))];
+  return [blocksField, padsField, lisField, decoField, selField, keepCursorOut, keys, input, clip, below, viewPlugin, EditorView.editorAttributes.compute([selField], (s): Record<string, string> => (s.field(selField) ? { class: "ggi-has-selected" } : {}))];
 }
 
 /** 列表图后面新起一项用的记号：缩进、符号不变，序号加一 */
