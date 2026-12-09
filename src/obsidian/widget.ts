@@ -9,7 +9,7 @@ import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, se
 import { type Align, editMeta, applyEdits, findBlocks, toExpanded, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
 import { type Gallery, openImageViewer } from "../core/image-viewer";
 import { arrange, joinRow, MAX_ROW, mergeNext, mergeNextIsRow, moveTo, newRow, nextMergeable, removeImg, type Side, splitOut, type Where } from "../core/ops";
-import { MAX_GRID, rowOfImg, rowsOf } from "../core/blocks";
+import { blockId, MAX_GRID, placeBid, rowOfImg, rowsOf } from "../core/blocks";
 import { t } from "../i18n";
 import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
 import { defaultAlign, imgFile, imgSrc } from "./render";
@@ -500,6 +500,7 @@ export class WidgetHost {
   private resize(view: EditorView, root: HTMLElement, p: BlockPos, handle: HTMLElement, e: PointerEvent): void {
     e.preventDefault();
     e.stopPropagation();
+    if (p.block.imgs.length > 1) return this.resizeRow(view, root, p, handle, e);
     const cell = root.querySelector<HTMLElement>(".ggi-cell");
     const img = cell?.querySelector("img");
     if (!cell || !img) return;
@@ -539,6 +540,53 @@ export class WidgetHost {
       const after = [...before];
       after[img0.line] = setImgWidth(img0, w);
       this.b.write(view, before, after, undefined, { from: p.from, idx: 0 });
+    };
+    doc.addEventListener("pointermove", move, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", up, true);
+  }
+
+  /**
+   * 拖并排、拼图整组的角：整组等比缩放，存成注释里的 w（整组宽度）。最大到排满时的宽度（每张不超过原图），
+   * 拖到最大就去掉 w（回到排满）
+   */
+  private resizeRow(view: EditorView, root: HTMLElement, p: BlockPos, handle: HTMLElement, e: PointerEvent): void {
+    const fig = root.querySelector<HTMLElement>(".ggi-figure");
+    if (!fig) return;
+    const doc = root.ownerDocument;
+    const left = handle.hasClass("is-tl") || handle.hasClass("is-bl");
+    const vy = handle.hasClass("is-tl") || handle.hasClass("is-tr") ? -1 : 1;
+    const center = root.hasClass("ggi-a-center") || (root.hasClass("ggi-a-auto") && defaultAlign(root) === "center");
+    const w0 = fig.getBoundingClientRect().width;
+    const rows = Array.from(fig.querySelectorAll<HTMLElement>(":scope > .ggi-imgs"));
+    const h0 = rows.reduce((a, r) => a + r.getBoundingClientRect().height, 0);
+    const ratio = h0 > 0 ? w0 / h0 : 1;
+    // 排满时多宽：先去掉 w 量一下
+    const had = fig.style.getPropertyValue("--ggi-row-w");
+    fig.style.removeProperty("--ggi-row-w");
+    const max = fig.getBoundingClientRect().width;
+    if (had) fig.style.setProperty("--ggi-row-w", had);
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let w = w0;
+    root.addClass("is-resizing");
+    const move = (ev: MouseEvent): void => {
+      const byX = (ev.clientX - x0) * (left ? -1 : 1) * (center ? 2 : 1);
+      const byY = (ev.clientY - y0) * vy * ratio;
+      const dx = Math.abs(byY) > Math.abs(byX) ? byY : byX;
+      w = Math.max(80, Math.min(max, w0 + dx));
+      fig.style.setProperty("--ggi-row-w", `${Math.round(w)}px`);
+    };
+    const up = (): void => {
+      doc.removeEventListener("pointermove", move, true);
+      doc.removeEventListener("pointerup", up, true);
+      doc.removeEventListener("pointercancel", up, true);
+      root.removeClass("is-resizing");
+      if (Math.abs(w - w0) < 2) return;
+      const edit = editMeta(p.block, { w: w >= max - 2 ? undefined : Math.round(w) });
+      if (!edit) return;
+      const before = docLines(view);
+      this.b.write(view, before, applyEdits(before, [edit]), undefined, { from: p.from, idx: 0 });
     };
     doc.addEventListener("pointermove", move, true);
     doc.addEventListener("pointerup", up, true);
@@ -608,6 +656,26 @@ export class WidgetHost {
     this.b.write(view, before, applyEdits(before, [edit]), undefined, { from: p.from, idx: sel?.from === p.from ? sel.idx : 0 });
   }
 
+  /** 复制这一块的引用链接；还没有块 id 就生成一个写进去（⌘Z 能撤回） */
+  copyRef(view: EditorView, p: BlockPos, idx: number): string | null {
+    const note = this.app.vault.getFileByPath(this.path(view));
+    if (!note) return null;
+    let id = blockId(p.block);
+    if (!id) {
+      const doc = view.state.doc.toString();
+      do id = Math.random().toString(36).slice(2, 8);
+      while (doc.includes(`^${id}`));
+      const before = docLines(view);
+      const after = before.slice();
+      const placed = placeBid(p.block.imgs.map((im) => before[im.line]), id);
+      p.block.imgs.forEach((im, k) => (after[im.line] = placed[k]));
+      this.b.write(view, before, after, undefined, { from: p.from, idx });
+    }
+    const link = `![[${this.app.metadataCache.fileToLinktext(note, "", true)}#^${id}]]`;
+    void navigator.clipboard.writeText(link).then(() => new Notice(t.refCopied));
+    return link;
+  }
+
   /**
    * 右键菜单：Obsidian 原生图片菜单的各项都保留（同样的文字、分组、顺序：复制图片、替换、移除、重置大小、
    * 打开 / 重命名 / 别的插件挂在文件菜单上的项、删除图片），我们自己的项放在原生「图片」一组后面。
@@ -631,6 +699,21 @@ export class WidgetHost {
         .setIcon("lucide-image-minus")
         .onClick(() => this.removeAt(view, img)),
     );
+    // 并排、拼图：拖过整组的角才有（菜单别变长）
+    if (p.block.imgs.length > 1 && p.block.meta.w) {
+      m.addItem((i) =>
+        i
+          .setSection("image")
+          .setTitle(obsidianText("editor.menu.reset-size", t.resetSize))
+          .setIcon("lucide-rotate-ccw")
+          .onClick(() => {
+            const edit = editMeta(p.block, { w: undefined });
+            if (!edit) return;
+            const before = lines();
+            this.b.write(view, before, applyEdits(before, [edit]), undefined, { from: p.from, idx });
+          }),
+      );
+    }
     if (p.block.imgs.length === 1) {
       m.addItem((i) =>
         i
@@ -676,6 +759,15 @@ export class WidgetHost {
           void navigator.clipboard.writeText(p.block.imgs.length > 1 ? img.raw : view.state.sliceDoc(p.from, p.to)).then(() => new Notice(t.copied));
         }),
     );
+    // 在别的笔记里引用这一块（B 站 groveree）：块 id 写在最后一张图的行尾，复制 ![[笔记#^id]]
+    if (!p.block.list)
+      m.addItem((i) =>
+        i
+          .setSection("ggi-view")
+          .setTitle(p.block.imgs.length > 1 ? t.copyGroupRef : t.copyBlockRef)
+          .setIcon("link-2")
+          .onClick(() => this.copyRef(view, p, idx)),
+      );
     if (canEdit(file)) {
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.editImage).setIcon("crop").onClick(() => this.edit(view, p, idx)));
       for (const [dir, title, icon] of [[-1, t.rotateLeft, "rotate-ccw"], [1, t.rotateRight, "rotate-cw"]] as const)
@@ -861,6 +953,12 @@ export class WidgetHost {
       c.createDiv({ cls: "ggi-handle is-right" });
       for (const k of ["tl", "tr", "bl", "br"]) c.createDiv({ cls: `ggi-handle is-corner is-${k}` });
       return;
+    }
+    // 整组的四个角：拖了等比缩放整组（B 站 HoはLeroi：单张能拖角，排成一行后不行，图会被拉得很大）
+    const rowEls = Array.from(root.querySelectorAll<HTMLElement>(".ggi-figure > .ggi-imgs"));
+    if (rowEls.length) {
+      for (const k of ["tl", "tr"]) rowEls[0].createDiv({ cls: `ggi-handle is-corner is-row is-${k}` });
+      for (const k of ["bl", "br"]) rowEls[rowEls.length - 1].createDiv({ cls: `ggi-handle is-corner is-row is-${k}` });
     }
     // 缝只在同一行的两张之间（拼图里每行最后一张后面没有）
     cells.forEach((c, i) => {

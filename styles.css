@@ -24,7 +24,9 @@
 
 /* ---------- 并排：等高排满，宽高比靠变量 ---------- */
 /* 最宽到每张图都是原图大小（--ggi-row-max，render.ts 算），小图并排不会被拉满整行变糊 */
-.ggi-row > .ggi-figure { width: 100%; max-width: min(100%, var(--ggi-row-max, 100%)); }
+.ggi-row > .ggi-figure { width: 100%; max-width: min(100%, var(--ggi-row-max, 100%), var(--ggi-row-w, 100%)); }
+/* 并排、拼图整组的四个角：上面两个在第一行、下面两个在最后一行 */
+.ggi-row .ggi-imgs { position: relative; }
 .ggi-row .ggi-cell { flex: var(--ggi-grow, 1.5) 1 0; aspect-ratio: var(--ggi-ar, 1.5); overflow: visible; }
 .ggi-row .ggi-cell img { width: 100%; height: 100%; object-fit: cover; }
 /* 拖过缝的：每张按自己的宽高比，高矮不一，底边对齐（题注都紧挨着图片下面那一排） */

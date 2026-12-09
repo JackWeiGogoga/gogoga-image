@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { joinRow, moveInRow, moveTo, removeImg, rowLayout, splitOut } from "../../src/core/ops";
+import { joinRow, moveInRow, moveTo, removeImg, replaceWithEmbed, rowLayout, splitOut } from "../../src/core/ops";
+import { findBlocks, parseImgLine, renderImg } from "../../src/core/blocks";
 
 const L = (s: string) => s.split("\n");
 const J = (a: string[] | null) => a?.join("\n");
@@ -128,4 +129,39 @@ test("并排有整行题注时，拖进来的图的题注进 caps，整行题注
 <!-- gogoga-image: {"cap":"丙"} -->`);
   const out = joinRow(src, 4, 0, 0, 1, "after")!;
   assert.equal(J(out)!.split("\n")[3], '<!-- gogoga-image: {"row":3,"caps":["","","丙"],"cap":"整行"} -->');
+});
+
+test("图片换成画板嵌入：单图去掉注释，并排里的拆出来", () => {
+  const one = ['前', "![[a.png|300]]", '<!-- gogoga-image: {"a":"center"} -->', "后"];
+  assert.deepEqual(replaceWithEmbed(one, 1, 0, "![[a.excalidraw|300]]"), ["前", "![[a.excalidraw|300]]", "后"]);
+  const row = ["![[a.png]]", "![[b.png]]", "![[c.png]]", '<!-- gogoga-image: {"row":3} -->', "后"];
+  assert.deepEqual(replaceWithEmbed(row, 0, 1, "![[b.excalidraw]]"), ["![[a.png]]", "![[c.png]]", '<!-- gogoga-image: {"row":2} -->', "![[b.excalidraw]]", "后"]);
+  const two = ["![[a.png]]", "![[b.png]]", '<!-- gogoga-image: {"row":2} -->'];
+  assert.deepEqual(replaceWithEmbed(two, 0, 0, "![[a.excalidraw]]"), ["![[b.png]]", "![[a.excalidraw]]"]);
+});
+
+test("块 id（^id）：认、写回、挪动后放在最后一行、拆出去的不带走", () => {
+  const row = ["![[a.png]]", "![[b.png]] ^g1", '<!-- gogoga-image: {"row":2} -->'];
+  const b = findBlocks(row)[0];
+  assert.equal(b.imgs.length, 2, "带 ^id 的行还是图片");
+  assert.equal(b.imgs[1].bid, "g1");
+  assert.equal(renderImg({ ...b.imgs[1], width: 300 }), "![[b.png|300]] ^g1");
+  assert.deepEqual(moveInRow(row, 0, 1, 0, "before"), ["![[b.png]]", "![[a.png]] ^g1", '<!-- gogoga-image: {"row":2} -->']);
+  assert.deepEqual(splitOut(row, 0, 1), ["![[a.png]] ^g1", "![[b.png]]"]);
+  const three = ["![[a.png]]", "![[b.png]]", "![[c.png]] ^g1", '<!-- gogoga-image: {"row":3} -->', "", "后"];
+  assert.deepEqual(removeImg(three, 0, 2), ["![[a.png]]", "![[b.png]] ^g1", '<!-- gogoga-image: {"row":2} -->', "", "后"]);
+  assert.deepEqual(replaceWithEmbed(["![[a.png]] ^g1", '<!-- gogoga-image: {"a":"center"} -->'], 0, 0, "![[a.excalidraw]]"), ["![[a.excalidraw]] ^g1"]);
+  assert.equal(parseImgLine("![](a.png) ^x-1")?.bid, "x-1");
+  assert.equal(parseImgLine("![](a.png) ^x-1")?.target, "a.png");
+  assert.equal(parseImgLine("- ![[a.png]] ^x"), null, "列表图不认块 id（列表项自己有）");
+});
+
+test("并排整组宽度 w：读写、只在并排里有、拆成单张时去掉", () => {
+  const row = ["![[a.png]]", "![[b.png]]", '<!-- gogoga-image: {"row":2,"w":420} -->'];
+  const b = findBlocks(row)[0];
+  assert.equal(b.meta.w, 420);
+  assert.equal(findBlocks(["![[a.png]]", '<!-- gogoga-image: {"a":"center","w":420} -->'])[0].meta.w, undefined, "单张不认 w（单张用 |宽度）");
+  assert.deepEqual(removeImg(row, 0, 1), ["![[a.png]]"], "拆剩一张：w 去掉");
+  const three = ["![[a.png]]", "![[b.png]]", "![[c.png]]", '<!-- gogoga-image: {"row":3,"w":500} -->'];
+  assert.deepEqual(removeImg(three, 0, 2), ["![[a.png]]", "![[b.png]]", '<!-- gogoga-image: {"row":2,"w":500} -->']);
 });

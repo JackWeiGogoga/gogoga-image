@@ -12,6 +12,7 @@ import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Tar
 import { BatchModal } from "./obsidian/batch";
 import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
 import { InsertModal } from "./obsidian/insert-modal";
+import { hookExcalidraw } from "./obsidian/excalidraw";
 import { UniformModal } from "./obsidian/uniform-modal";
 import { expandInline, findBlocks } from "./core/blocks";
 import { initTiles, pruneTiles, stopTiles, tileCount } from "./obsidian/tiles";
@@ -19,7 +20,7 @@ import { initThumbs, pruneThumbs, stopThumbs, thumbCount } from "./obsidian/thum
 import { initOrigins, pruneOrigins, renameOrigin, stopOrigins } from "./obsidian/origins";
 import { backupUsage, initBackups, pruneBackups, renameBackup, stopBackups } from "./obsidian/backups";
 import { fmtSize } from "./obsidian/cleanup";
-import { describe, findConflicts, noticeConflicts, openCommunityPlugins } from "./obsidian/conflicts";
+import { advise, describe, findConflicts, hasConflicts, noticeConflicts, openCommunityPlugins } from "./obsidian/conflicts";
 import { EDITABLE } from "./obsidian/files";
 import { WidgetHost } from "./obsidian/widget";
 import { editHistory, renameEdits } from "./obsidian/edit-history";
@@ -154,6 +155,8 @@ export default class GogogaImage extends Plugin {
     this.registerEvent(this.app.workspace.on("editor-drop", (evt, editor, info) => onPasteOrDrop(po, evt, evt.dataTransfer, editor, info)));
     // 「插入附件」（命令、手机工具栏附件按钮）插的图也按粘贴的规则改名、转格式
     this.app.workspace.onLayoutReady(() => this.register(hookAttachCommand(po)));
+    // Excalidraw「标注图片」「裁剪图片」：选中的图当成光标所在的图，换成画板后连块一起改（#7）
+    this.app.workspace.onLayoutReady(() => this.register(hookExcalidraw({ app: this.app, enabled: () => this.settings.live, selected: (v) => host.selectedOf(v), blocks: (v) => v.state.field(blocksField, false) ?? [] })));
 
     this.addCommand({
       id: "localize-note",
@@ -352,10 +355,23 @@ export default class GogogaImage extends Plugin {
   checkConflicts(): void {
     if (!this.settings.conflictCheck) return;
     this.conflictNotice?.hide();
-    this.conflictNotice = noticeConflicts(this.app, this.settings.conflictIgnored, (ids) => {
+    this.conflictNotice = noticeConflicts(this.app, this.uploads(), this.settings.conflictIgnored, (ids) => {
       this.settings.conflictIgnored = ids;
       void this.saveData(this.settings);
-    });
+    }, () => void this.useImageHost());
+  }
+
+  /** 粘贴命名或转存网络图片开着：和图床插件抢粘贴 */
+  uploads(): boolean {
+    return this.settings.paste || this.settings.localize;
+  }
+
+  /** 用图床：粘贴交给图床插件，排版照用 */
+  async useImageHost(): Promise<void> {
+    this.settings.paste = false;
+    this.settings.localize = false;
+    await this.saveSettings();
+    new Notice(t.conflictHostDone);
   }
 
   async saveSettings(): Promise<void> {
@@ -610,12 +626,18 @@ class ImageSettingTab extends PluginSettingTab {
       .addButton((b) => b.setButtonText(t.libraryOpen).onClick(() => void this.plugin.openLibrary()));
     new Setting(el).setName(t.headOther).setHeading();
     toggle(t.settingsConflict, t.settingsConflictDesc, "conflictCheck");
-    const f = findConflicts(this.app);
+    const f = findConflicts(this.app, this.plugin.uploads());
     const box = el.createDiv({ cls: "ggi-conflict-setting" });
-    if (f.paste.length + f.layout.length === 0) box.createEl("p", { text: t.conflictNone });
+    if (!hasConflicts(f)) box.createEl("p", { text: t.conflictNone });
     else {
       describe(box, f);
-      new Setting(box).addButton((b) => b.setButtonText(t.conflictOpen).onClick(() => openCommunityPlugins(this.app)));
+      advise(box, f);
+      const s = new Setting(box);
+      if (f.paste.length + f.layout.length) s.addButton((b) => b.setButtonText(t.conflictOpen).onClick(() => openCommunityPlugins(this.app)));
+      if (f.host.length) s.addButton((b) => b.setButtonText(t.conflictUseHost).onClick(async () => {
+        await this.plugin.useImageHost();
+        this.display();
+      }));
     }
   }
 }

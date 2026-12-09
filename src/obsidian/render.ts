@@ -5,7 +5,7 @@
  * 宽高比要等图片读出来才知道：先按 3:2 排，读到后改变量；读过的记在内存里，重画时不跳。
  */
 
-import { type App, TFile } from "obsidian";
+import { type App, Platform, TFile } from "obsidian";
 import { type Align, type Block, type Img, rowsOf } from "../core/blocks";
 import { attachThumb } from "./thumbs";
 
@@ -74,8 +74,27 @@ export function imgFile(app: App, img: Img, sourcePath: string): TFile | null {
 /** 图片地址：本地文件转成资源地址，网络图片原样；找不到返回 null */
 export function imgSrc(app: App, img: Img, sourcePath: string): string | null {
   if (img.kind === "md" && /^(https?:|data:)/i.test(img.target)) return img.target;
+  if (img.kind === "md" && /^file:\/\//i.test(img.target)) return fileUrlSrc(img.target);
   const f = imgFile(app, img, sourcePath);
   return f ? versioned(f, app.vault.getResourcePath(f)) : null;
+}
+
+/**
+ * 库外图片 ![](file:///…)（B 站 小马Pedro）：和 Obsidian 原生一样换成资源地址（app://…），网页里直接用 file:// 加载不了。
+ * 只排版、看大图，裁剪标注这些要改文件的不给（imgFile 为 null，同网络图片）
+ */
+export function fileUrlSrc(url: string): string | null {
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(url).pathname);
+  } catch {
+    return null;
+  }
+  // Windows：file:///C:/… 的 pathname 是 /C:/…
+  if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
+  const enc = encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F");
+  const prefix = Platform.resourcePathPrefix;
+  return prefix.endsWith("/") && enc.startsWith("/") ? prefix + enc.slice(1) : prefix + enc;
 }
 
 function ratioKey(src: string): string {
@@ -223,6 +242,7 @@ export function renderBlock(root: HTMLElement, block: Block, opts: RenderOpts): 
     }
   });
   if (row) rowEls.forEach((el) => applyRow(el, block));
+  if (row && meta.w) fig.style.setProperty("--ggi-row-w", `${meta.w}px`);
   const cap = meta.cap ?? (captionAlt && !row && block.imgs[0].alt ? block.imgs[0].alt : "");
   if (cap) fig.createDiv({ cls: "ggi-cap", text: cap });
 }

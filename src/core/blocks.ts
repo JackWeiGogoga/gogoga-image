@@ -29,6 +29,8 @@ export interface Meta {
   rows?: number[];
   /** 并排时各列宽度的比例；不写就按图片原比例等高排满 */
   cols?: number[];
+  /** 并排、拼图整组的宽度（像素，拖整组的四个角，B 站 HoはLeroi）；不写就排满（每张最大到原图大小） */
+  w?: number;
   /** 题注（并排时是整行的题注） */
   cap?: string;
   /** 并排时每张图各自的题注（和 row 一样长，没有的是空字符串） */
@@ -53,6 +55,8 @@ export interface Img {
   align?: Align;
   /** 列表图：行首的列表记号连同缩进（如「  - 」「1. 」）；顶格的图没有 */
   prefix?: string;
+  /** 行尾的块 id（` ^id`）：Obsidian 只认段落最后一行的，整块共用一个，始终放在块的最后一张图上（见 placeBid） */
+  bid?: string;
 }
 
 export interface Block {
@@ -143,10 +147,33 @@ export function parseImgLine(text: string, line = 0): Img | null {
   const li = LIST_RE.exec(text);
   if (!li && /^\s/.test(text)) return null;
   const prefix = li ? li[1] : "";
-  const t = text.slice(prefix.length).trimEnd();
+  let t = text.slice(prefix.length).trimEnd();
+  const id = prefix ? null : BID_RE.exec(t);
+  if (id) t = t.slice(0, id.index);
   const img = parseLink(t, text, line);
   if (img && prefix) img.prefix = prefix;
+  if (img && id) img.bid = id[1];
   return img;
+}
+
+/** 行尾的块 id（B 站 groveree：在别处引用整个拼图 ![[笔记#^id]]） */
+const BID_RE = /\s+\^([A-Za-z0-9-]+)$/;
+
+export function stripBid(raw: string): string {
+  return raw.replace(BID_RE, "");
+}
+
+/** 块的 id（在哪张图上都算） */
+export function blockId(b: Block): string | undefined {
+  return b.imgs.find((i) => i.bid)?.bid;
+}
+
+/** 整块的图片行：块 id 只留一个，放在最后一行（Obsidian 只认段落最后一行的）；bid 不给就用这几行里的第一个 */
+export function placeBid(imgLines: string[], bid?: string): string[] {
+  const id = bid ?? imgLines.map((l) => BID_RE.exec(l)?.[1]).find((x) => x);
+  const out = imgLines.map(stripBid);
+  if (id && out.length) out[out.length - 1] += ` ^${id}`;
+  return out;
 }
 
 function parseLink(t: string, text: string, line: number): Img | null {
@@ -204,6 +231,8 @@ export function parseMeta(text: string): Meta | null {
   const row = num(r.row, 2, MAX_GRID);
   if (row !== undefined) out.row = Math.round(row);
   if (out.row && validRows(r.rows, out.row)) out.rows = r.rows;
+  const w = num(r.w, 16, 9999);
+  if (out.row && w !== undefined) out.w = Math.round(w);
   if (Array.isArray(r.cols) && r.cols.length >= 2 && r.cols.every((c) => num(c, 0.01, 1000) !== undefined)) out.cols = r.cols as number[];
   if (typeof r.cap === "string" && r.cap.trim()) out.cap = r.cap;
   if (Array.isArray(r.caps) && r.caps.length >= 2 && r.caps.every((c) => typeof c === "string") && r.caps.some((c) => c.trim())) out.caps = r.caps;
@@ -222,6 +251,7 @@ export function writeMeta(meta: Meta): string | null {
     o.row = meta.row;
     if (validRows(meta.rows, meta.row)) o.rows = meta.rows;
     if (meta.cols && meta.cols.length === meta.row) o.cols = meta.cols.map((c) => Math.round(c * 100) / 100);
+    if (meta.w) o.w = Math.round(meta.w);
     if (meta.caps && meta.caps.length === meta.row && meta.caps.some((c) => c.trim())) o.caps = meta.caps.map((c) => c.trim());
   }
   if (meta.cap?.trim()) o.cap = meta.cap.trim();
@@ -463,19 +493,23 @@ export function renderImg(img: Img): string {
   const size = img.width !== undefined ? String(img.width) + (img.height !== undefined ? "x" + img.height : "") : "";
   if (img.kind === "wiki") {
     const parts = [img.alt, size].filter((x) => x);
-    return `${pre}![[${img.target}${parts.map((p) => "|" + p).join("")}]]`;
+    return `${pre}![[${img.target}${parts.map((p) => "|" + p).join("")}]]${bidOf(img)}`;
   }
   const m = MD_RE.exec(linkPart(img));
   const url = m ? m[2] : /[\s()]/.test(img.target) ? `<${img.target}>` : img.target;
   const title = m?.[3] ?? "";
   // 没有替代文字时宽度也要写在竖线后面（`![|300](a.png)`）：只写 `![300]` 会被当成替代文字
-  return `${pre}![${img.alt}${size ? "|" + size : ""}](${url}${title})`;
+  return `${pre}![${img.alt}${size ? "|" + size : ""}](${url}${title})${bidOf(img)}`;
+}
+
+function bidOf(img: Img): string {
+  return img.bid ? ` ^${img.bid}` : "";
 }
 
 /** 这一行里链接那一段（列表图去掉前面的列表记号） */
 function linkPart(img: Img): string {
   const raw = img.prefix && img.raw.startsWith(img.prefix) ? img.raw.slice(img.prefix.length) : img.raw;
-  return raw.trimEnd();
+  return stripBid(raw.trimEnd());
 }
 
 /** 改一张图的宽度（null 去掉宽度；高度跟着去掉，按原比例），返回新的这一行 */

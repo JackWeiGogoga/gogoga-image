@@ -11,7 +11,7 @@
 
 import { type App, type MarkdownPostProcessorContext, MarkdownView, TFile } from "obsidian";
 import { type Block, expandInline, findBlocks, type Img, wrapEnd } from "../core/blocks";
-import { imgFile, renderBlock } from "./render";
+import { fileUrlSrc, imgFile, renderBlock } from "./render";
 
 /**
  * 这篇笔记里图片块的排版（每块的图片行 + 注释行）。阅读视图按段落文字缓存画好的段落：只改了图片下面的注释
@@ -39,7 +39,8 @@ export function readingProcessor(host: ReadingHost) {
     host.drawn?.();
     const info = ctx.getSectionInfo(el);
     if (!info) {
-      if (!el.closest(".print")) return;
+      // 嵌入（![[笔记#^id]]、整篇嵌入）也拿不到行号：这一段的图正好是原笔记里一整块时按它的注释画
+      if (!el.closest(".print")) return embedBlocks(host, el, ctx);
       const p = exportBlocks(host, el, ctx);
       // 印之前等我们换完（Obsidian 会等 ctx.promises）
       (ctx as MarkdownPostProcessorContext & { promises?: Promise<unknown>[] }).promises?.push(p);
@@ -61,7 +62,8 @@ export function readingProcessor(host: ReadingHost) {
     // 这一段里有图的块。块的几张图被空行隔成好几段时（Linter 之类的格式化工具，图片 #2）：
     // 第一张所在的那一段画整块（别的段里的图自己画），后面几段里属于它的图摘掉
     const mine = blocks.filter((b) => b.metaLine !== null && b.start <= le && b.end - 1 >= ls);
-    if (mine.length === 0) return;
+    // 块引用（![[笔记#^id]]）：Obsidian 只给被引用的那一段，注释不在里面 → 回原笔记找整块
+    if (mine.length === 0) return blocks.some((b) => b.imgs.some((i) => i.bid)) ? embedBlocks(host, el, ctx) : undefined;
     const p = el.querySelector(":scope > p");
     if (!p) return;
     // 段落里的图片（原生的嵌入 span、或 markdown 图片的 img），按出现顺序对应段落里的行
@@ -155,7 +157,12 @@ function decodeSafe(s: string): string {
 function sameImage(app: App, n: HTMLElement, img: Img, sourcePath: string): boolean {
   const want = imgFile(app, img, sourcePath);
   const src = n.getAttribute("src") ?? "";
-  if (!want) return src === img.target;
+  if (!want) {
+    if (src === img.target) return true;
+    // 库外图片：Obsidian 换成了资源地址（app://…）
+    const local = /^file:\/\//i.test(img.target) ? fileUrlSrc(img.target) : null;
+    return !!local && decodeSafe(stripQuery(src)) === decodeSafe(stripQuery(local));
+  }
   if (n.hasClass("internal-embed")) {
     const f = app.metadataCache.getFirstLinkpathDest(decodeSafe(stripQuery(src)), sourcePath);
     return f === want;
@@ -181,6 +188,26 @@ function clearAfter(box: HTMLElement, b: Block, root: HTMLElement): void {
     }
     seen++;
   }
+}
+
+/**
+ * 嵌入里的一段（B 站 groveree：在别处引用整个拼图）：段落里独占一行的图和原笔记里某个带注释的块一张不差地对上，
+ * 就按那块的注释画（对不上的不动，宁可不排，不能排错）
+ */
+async function embedBlocks(host: ReadingHost, el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
+  const cands = Array.from(el.querySelectorAll<HTMLElement>(":scope > p > .internal-embed, :scope > p > img")).filter(aloneInLine);
+  if (cands.length === 0) return;
+  const text = await noteText(host.app, ctx.sourcePath);
+  if (!text) return;
+  const ex = expandInline(text.split("\n"));
+  const b = findBlocks(ex.lines).find(
+    (x) => x.metaLine !== null && !x.list && x.imgs.length === cands.length && x.imgs.every((im, k) => sameImage(host.app, cands[k], im, ctx.sourcePath)),
+  );
+  if (!b) return;
+  const p = cands[0].parentElement!;
+  if (cands.some((c) => c.parentElement !== p)) return;
+  replaceIn(p, b, cands, host.app, ctx.sourcePath);
+  tidyParagraph(p);
 }
 
 async function exportBlocks(host: ReadingHost, el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {

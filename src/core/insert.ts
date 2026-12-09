@@ -3,7 +3,7 @@
  * 2～4 张排成一行并排；更多的排成一块多行拼图（每行最多 4 张，尽量平均）。题注是整块的。
  */
 
-import { type Align, chunkRows, expandInline, findBlocks, lastLine, MAX_GRID, type Meta, parseImgLine, renderImg, type Wrap, writeMeta } from "./blocks";
+import { type Align, chunkRows, expandInline, findBlocks, lastLine, MAX_GRID, type Meta, parseImgLine, placeBid, renderImg, type Wrap, writeMeta } from "./blocks";
 
 export interface InsertOpts {
   a?: Align;
@@ -93,5 +93,6 @@ export function joinPasted(real: string[], line: number, ch: number, links: stri
   delete meta.cols;
   const text = writeMeta(meta);
   if (text === null) return null;
-  return { from: start, to: target, lines: [...b.imgs.map((i) => i.raw), ...links, text] };
+  // 块 id 跟着挪到新的最后一行
+  return { from: start, to: target, lines: [...placeBid([...b.imgs.map((i) => i.raw), ...links]), text] };
 }

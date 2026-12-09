@@ -3,7 +3,7 @@
  * 行号都按改之前的笔记算；块用 findBlocks 重新找，调用方传的是同一份行。
  */
 
-import { type Block, chunkRows, findBlocks, lastLine, MAX_GRID, type Meta, ROW_MAX, rowOfImg, rowsOf, validRows, writeMeta } from "./blocks";
+import { type Block, blockId, chunkRows, findBlocks, lastLine, MAX_GRID, type Meta, placeBid, ROW_MAX, rowOfImg, rowsOf, stripBid, validRows, writeMeta } from "./blocks";
 
 export const MAX_ROW = ROW_MAX;
 
@@ -12,8 +12,10 @@ function blockLines(lines: string[], b: Block): string[] {
   return lines.slice(b.start, lastLine(b) + 1);
 }
 
-/** 按图片行和注释写出一块；注释没东西就不写。meta.caps 要和 imgLines 对齐（调用方维护） */
-function emit(imgLines: string[], meta: Meta): string[] {
+/** 按图片行和注释写出一块；注释没东西就不写。meta.caps 要和 imgLines 对齐（调用方维护）。
+ * 块 id 放回最后一行（bid 不给就用这几行里带的） */
+function emit(lines0: string[], meta: Meta, bid?: string): string[] {
+  const imgLines = placeBid(lines0, bid);
   const m: Meta = { ...meta };
   if (imgLines.length >= 2) {
     m.row = imgLines.length;
@@ -34,6 +36,7 @@ function emit(imgLines: string[], meta: Meta): string[] {
     delete m.rows;
     delete m.cols;
     delete m.caps;
+    delete m.w;
   }
   const text = writeMeta(m);
   return text === null ? imgLines : [...imgLines, text];
@@ -77,7 +80,7 @@ export function removeImg(lines: string[], start: number, idx: number): string[]
   const meta = { ...b.meta, rows: rowsLess(b, idx) };
   if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
   if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
-  return replace(lines, b, emit(imgLines, meta));
+  return replace(lines, b, emit(imgLines, meta, blockId(b)));
 }
 
 /** 去掉第 idx 张以后每行几张（那一行空了就没了） */
@@ -97,7 +100,7 @@ export type Side = "before" | "after";
 export function joinRow(lines: string[], srcStart: number, srcIdx: number, dstStart: number, dstIdx: number, side: Side): string[] | null {
   const src = find(lines, srcStart);
   const dst = find(lines, dstStart);
-  const moving = src.imgs[srcIdx].raw;
+  const moving = stripBid(src.imgs[srcIdx].raw);
   if (src === dst || src.start === dst.start) return moveInRow(lines, srcStart, srcIdx, dstIdx, side);
   const rows = rowsOf(dst.meta, dst.imgs.length);
   const { r } = rowOfImg(rows, dstIdx);
@@ -112,7 +115,7 @@ export function joinRow(lines: string[], srcStart: number, srcIdx: number, dstSt
   // 单图的题注是这张图自己的，进了 caps；不再当整行题注
   if (dst.imgs.length === 1) delete meta.cap;
   delete meta.cols;
-  const dstNext = emit(imgLines, meta);
+  const dstNext = emit(imgLines, meta, blockId(dst));
   // 先改后面的块，前面的行号不受影响
   if (src.start > dst.start) {
     const afterSrc = removeImg(lines, src.start, srcIdx);
@@ -152,14 +155,14 @@ export function moveInRow(lines: string[], start: number, from: number, to: numb
 export function splitOut(lines: string[], start: number, idx: number): string[] | null {
   const b = find(lines, start);
   if (b.imgs.length < 2) return null;
-  const moving = b.imgs[idx].raw;
+  const moving = stripBid(b.imgs[idx].raw);
   const imgLines = b.imgs.map((i) => i.raw);
   imgLines.splice(idx, 1);
   const meta = { ...b.meta, rows: rowsLess(b, idx) };
   if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
   const own = capsOf(b)[idx];
   if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
-  const next = emit(imgLines, meta);
+  const next = emit(imgLines, meta, blockId(b));
   // 拆剩一张时，整行题注、对齐留给剩下那张；拆出来的带上它自己的题注
   return replace(lines, b, [...next, ...single(moving, own)]);
 }
@@ -191,13 +194,13 @@ export function newRow(lines: string[], srcStart: number, srcIdx: number, dstSta
     }
   } else {
     if (dst.imgs.length >= MAX_GRID) return null;
-    moving = { raw: src.imgs[srcIdx].raw, cap: capsOf(src)[srcIdx] ?? "" };
+    moving = { raw: stripBid(src.imgs[srcIdx].raw), cap: capsOf(src)[srcIdx] ?? "" };
   }
   groups.splice(at, 0, [moving]);
   const flat = groups.flat();
   const meta: Meta = { ...dst.meta, rows: groups.map((g) => g.length), caps: flat.map((x) => x.cap), cols: undefined };
   if (dst.imgs.length === 1) delete meta.cap;
-  const dstNext = emit(flat.map((x) => x.raw), meta);
+  const dstNext = emit(flat.map((x) => x.raw), meta, blockId(dst));
   if (same) return replace(lines, dst, dstNext);
   if (src.start > dst.start) return replace(removeImg(lines, src.start, srcIdx), dst, dstNext);
   return removeImg(replace(lines, dst, dstNext), src.start, srcIdx);
@@ -259,7 +262,7 @@ export function moveTo(lines: string[], srcStart: number, srcIdx: number, line: 
   const src = find(lines, srcStart);
   const whole = src.imgs.length === 1;
   if (line >= src.start && line <= lastLine(src) + 1) return null;
-  const moving = whole ? blockLines(lines, src) : single(src.imgs[srcIdx].raw, capsOf(src)[srcIdx]);
+  const moving = whole ? blockLines(lines, src) : single(stripBid(src.imgs[srcIdx].raw), capsOf(src)[srcIdx]);
   const removed = removeImg(lines, src.start, srcIdx);
   // 删掉的行在目标前面时，目标行号往前挪
   const shift = line > src.start ? lines.length - removed.length : 0;
@@ -277,4 +280,20 @@ export function rowLayout(ratios: number[], width: number, gap: number, cols?: n
   if (!cols || cols.length !== n) return { height, widths: r.map((x) => x * height) };
   const cs = cols.reduce((a, b) => a + b, 0);
   return { height, widths: cols.map((c) => (c / cs) * room) };
+}
+
+/**
+ * 块里第 idx 张图被别的插件换成了不是图片的嵌入（比如 Excalidraw 标注后换成画板）：
+ * 单图连注释一起换成那一行（对齐、题注对画板不起作用，留着会变成露在外面的注释）；
+ * 并排、拼图里的那张拆出来放在块后面，剩下的照常排。
+ */
+export function replaceWithEmbed(lines: string[], start: number, idx: number, text: string): string[] {
+  const b = find(lines, start);
+  if (b.imgs.length <= 1) return replace(lines, b, [b.imgs[0]?.bid ? `${stripBid(text)} ^${b.imgs[0].bid}` : text]);
+  const imgLines = b.imgs.map((i) => i.raw);
+  imgLines.splice(idx, 1);
+  const meta = { ...b.meta, rows: rowsLess(b, idx) };
+  if (meta.cols) meta.cols = meta.cols.filter((_c, i) => i !== idx);
+  if (meta.caps) meta.caps = meta.caps.filter((_c, i) => i !== idx);
+  return replace(lines, b, [...emit(imgLines, meta, blockId(b)), text]);
 }
