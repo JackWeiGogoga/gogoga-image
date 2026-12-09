@@ -4,6 +4,19 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+### Added
+- Resize a whole side-by-side row or grid: select one of its images and drag any of the four corners around the group. The group scales evenly and remembers its width; drag it back to full size, or use **Reset size** in the right-click menu, to fill the row again.
+- Reuse a whole row or grid in another note: right-click an image and choose **Copy link to the whole group**. This adds a block ID to the group's last image line and copies `![[note#^id]]`. Pasted elsewhere, the group shows with the same layout and caption. Embedding the whole note keeps its rows and grids too.
+- Images outside the vault, written as `![](file:///…)`, are now laid out like other images: alignment, rows, captions and the image viewer all work. Editing tools that would change the file (crop, annotate and so on) are not offered, so the original file is never touched.
+
+### Improved
+- Image host plugins (Image auto upload, Imgur) are no longer flagged as something to turn off. The notice explains that you can keep using the image host by turning off this plugin's paste naming and web image download, and a button turns both off. Layout tools still work on hosted images.
+
+### Fixed
+- Excalidraw's **Annotate image in Excalidraw** and **Crop image** commands work on a selected image again ([#7](https://github.com/JackWeiGogoga/gogoga-image/issues/7)). When Excalidraw swaps the image for its drawing, the image's alignment and caption line is removed so it doesn't show as stray text, and an image taken from a row leaves the rest of the row intact. One Cmd/Ctrl+Z undoes the swap.
+
 ## [0.13.0] - 2026-12-09
 
 ### Added
@@ -186,7 +199,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...HEAD
+[0.14.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...0.14.0
 [0.13.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...0.13.0
 [0.12.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.11.0...0.12.0
 [0.11.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.3...0.11.0

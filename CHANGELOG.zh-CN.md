@@ -4,6 +4,19 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+### 新增
+- 并排、拼图可以整组缩放（B 站用户反馈）：选中其中一张，拖整组外沿四个角里的任意一个，整组等比缩放并记住宽度；拖回最大，或右键「重置大小」，就恢复排满。
+- 在别的笔记里引用整组图片（B 站用户反馈）：右键图片「复制整组的引用」，会在这组最后一张图那一行末尾加块 ID，并复制 `![[笔记#^id]]`；粘到别的笔记里显示的是整组，排版、题注都跟原笔记一样。整篇嵌入笔记时，里面的并排、拼图也照原样显示。
+- 库外图片 `![](file:///…)` 现在也能排版（B 站用户反馈）：对齐、并排、题注、看大图都能用；裁剪、标注这些会改文件的功能不提供，库外的原图不会被改动。
+
+### 改进
+- 图床插件（Image auto upload、Imgur）不再被当成要停用的冲突插件（B 站用户反馈）：提示里说明，继续用图床只要关掉本插件的「粘贴、拖入图片时按模板命名」和「粘贴时转存网络图片」，并提供一键关掉这两项的按钮；对齐、并排、题注照样能用在图床的图片上。
+
+### 修复
+- 选中图片后，Excalidraw 的「在 Excalidraw 中标注图片」「裁剪图片」命令又能用了（[#7](https://github.com/JackWeiGogoga/gogoga-image/issues/7)）。Excalidraw 把图片换成画板后，这张图的对齐、题注注释行会一起去掉，不会露在笔记里；并排里的一张被换掉时，从并排里拆出来，其余几张照常排列。⌘Z 一步撤回。
+
 ## [0.13.0] - 2026-12-09
 
 ### 新增
@@ -186,7 +199,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...HEAD
+[0.14.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...0.14.0
 [0.13.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...0.13.0
 [0.12.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.11.0...0.12.0
 [0.11.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.10.3...0.11.0
