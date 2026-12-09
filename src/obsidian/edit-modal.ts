@@ -39,6 +39,8 @@ export class EditModal extends Modal {
   private wrap!: HTMLElement;
   private box!: HTMLElement;
   private sizeEl!: HTMLElement;
+  private wIn!: HTMLInputElement;
+  private hIn!: HTMLInputElement;
   private ratioBtns = new Map<string, HTMLElement>();
   private saving = false;
   private past: Snap[] = [];
@@ -104,7 +106,36 @@ export class EditModal extends Modal {
     this.box.addEventListener("pointerdown", (e) => this.onDown(e));
 
     const foot = c.createDiv({ cls: "ggi-ed-foot" });
+    // 裁剪框的宽高可以直接输入（B 站 全国學霸代表）
     this.sizeEl = foot.createDiv({ cls: "ggi-ed-size" });
+    const num = (label: string, dim: "w" | "h"): HTMLInputElement => {
+      const el = this.sizeEl.createEl("input", { cls: "ggi-ed-num", attr: { type: "number", min: "1", step: "1", "aria-label": label } });
+      setTooltip(el, label);
+      el.addEventListener("change", () => this.typeSize(dim, el));
+      // 点进去就全选：直接输入新数字替换。点击时松开鼠标会把光标放到点的位置、取消全选：刚拿到焦点的那次松开不放光标
+      let fresh = false;
+      el.addEventListener("focus", () => {
+        fresh = true;
+        el.select();
+      });
+      el.addEventListener("mouseup", (e) => {
+        if (!fresh) return;
+        fresh = false;
+        e.preventDefault();
+      });
+      el.addEventListener("blur", () => (fresh = false));
+      el.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.typeSize(dim, el);
+        el.select();
+      });
+      return el;
+    };
+    this.wIn = num(t.cropWidth, "w");
+    this.sizeEl.createSpan({ cls: "ggi-ed-x", text: "×" });
+    this.hIn = num(t.cropHeight, "h");
     const cancel = foot.createEl("button", { text: t.cancel, attr: { type: "button" } });
     cancel.addEventListener("click", () => this.close());
     const save = foot.createEl("button", { cls: "mod-cta", text: t.save, attr: { type: "button" } });
@@ -120,6 +151,8 @@ export class EditModal extends Modal {
     key(["Mod", "Shift"], "z", () => this.redo());
     key(["Mod"], "y", () => this.redo());
     this.scope.register([], "Enter", (e) => {
+      // 在宽高框里按回车：只用这个数，不保存
+      if (e.target instanceof HTMLInputElement && e.target.hasClass("ggi-ed-num")) return true;
       e.preventDefault();
       void this.save();
       return false;
@@ -291,7 +324,46 @@ export class EditModal extends Modal {
     this.box.style.width = `${r.w * s}px`;
     this.box.style.height = `${r.h * s}px`;
     const c = round(r);
-    this.sizeEl.setText(`${c.w} × ${c.h}`);
+    const doc = this.sizeEl.ownerDocument;
+    if (doc.activeElement !== this.wIn) this.wIn.value = String(c.w);
+    if (doc.activeElement !== this.hIn) this.hIn.value = String(c.h);
+  }
+
+  /** 输入了裁剪框的宽或高：左上角不动，超出图片就往回挪；锁了比例时另一边跟着算；记一步撤销 */
+  private typeSize(dim: "w" | "h", el: HTMLInputElement): void {
+    if (!this.img) return;
+    const { T } = this.dims();
+    const v = Math.round(Number(el.value));
+    if (!Number.isFinite(v) || v < 1) {
+      this.placeBox();
+      return;
+    }
+    const before = this.snap();
+    let w = dim === "w" ? v : this.crop.w;
+    let h = dim === "h" ? v : this.crop.h;
+    if (this.ratio) {
+      if (dim === "w") h = w / this.ratio;
+      else w = h * this.ratio;
+    }
+    // 放不下：按比例（或各自）缩到图片以内
+    const k = Math.min(1, T.w / w, T.h / h);
+    if (this.ratio) {
+      w *= k;
+      h *= k;
+    } else {
+      w = Math.min(w, T.w);
+      h = Math.min(h, T.h);
+    }
+    const x = Math.min(this.crop.x, T.w - w);
+    const y = Math.min(this.crop.y, T.h - h);
+    this.crop = { x: Math.max(0, x), y: Math.max(0, y), w, h };
+    el.value = String(Math.round(dim === "w" ? w : h));
+    this.placeBox();
+    if (!this.same(before, this.snap())) {
+      this.past.push(before);
+      this.future = [];
+      this.markHistory();
+    }
   }
 
   private onDown(e: PointerEvent): void {

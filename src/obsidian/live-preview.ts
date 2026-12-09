@@ -564,6 +564,8 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
 
 /** 列表图后面新起一项用的记号：缩进、符号不变，序号加一 */
 export function nextListPrefix(prefix: string): string {
+  // 标题里的图：后面新起普通的一行，不再接一个标题
+  if (prefix.startsWith("#")) return "";
   return prefix.replace(/^([ \t]*)(\d{1,9})([.)])/, (_m, sp: string, n: string, d: string) => `${sp}${Number(n) + 1}${d}`);
 }
 

@@ -165,3 +165,13 @@ test("并排整组宽度 w：读写、只在并排里有、拆成单张时去掉
   const three = ["![[a.png]]", "![[b.png]]", "![[c.png]]", '<!-- gogoga-image: {"row":3,"w":500} -->'];
   assert.deepEqual(removeImg(three, 0, 2), ["![[a.png]]", "![[b.png]]", '<!-- gogoga-image: {"row":2,"w":500} -->']);
 });
+
+test("标题里的图（脑图模式粘进标题节点）：当成行首记号，不写注释、不并排", () => {
+  const lines = ["## 乙", "", "### ![[图.png]]", "### ![[图2.png|200]]", "#不是标题![[x.png]]"];
+  const bs = findBlocks(lines);
+  assert.equal(bs.length, 2);
+  assert.ok(bs.every((b) => b.list && b.imgs.length === 1));
+  assert.equal(bs[0].imgs[0].prefix, "### ");
+  assert.equal(bs[1].imgs[0].width, 200);
+  assert.equal(renderImg({ ...bs[1].imgs[0], width: 300 }), "### ![[图2.png|300]]");
+});

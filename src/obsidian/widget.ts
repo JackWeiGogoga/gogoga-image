@@ -361,6 +361,15 @@ export class WidgetHost {
     e.preventDefault();
     e.stopPropagation();
     view.focus();
+    // 点题注：直接改（B 站 全国學霸代表：原来要先选中图片、再点工具条上的题注按钮）
+    const capEl = target.closest<HTMLElement>(".ggi-cap");
+    if (capEl) {
+      const cell = capEl.dataset.i !== undefined ? Number(capEl.dataset.i) : undefined;
+      this.b.select(view, p, cell ?? idx);
+      const again = this.posOf(view, root);
+      if (again) this.editCaption(view, root, again, cell);
+      return;
+    }
     this.b.select(view, p, idx);
     // 列表图不能拖去并排、挪位置（并排要写注释，会打断列表）
     if (target.closest(".ggi-cell") && !p.block.list) this.maybeDrag(view, root, p, idx, e);
@@ -520,6 +529,9 @@ export class WidgetHost {
     const y0 = e.clientY;
     let w = w0;
     root.addClass("is-resizing");
+    // 没写过宽度的图（刚粘进来的截图）格子上没有 has-w，--ggi-w 不起作用：拖的时候不跟手，松手才一下变小（B 站 全国學霸代表）
+    const hadW = cell.hasClass("has-w");
+    cell.addClass("has-w");
     const move = (ev: MouseEvent): void => {
       const byX = (ev.clientX - x0) * (left ? -1 : 1) * (center ? 2 : 1);
       // 竖着拖：图的上边不动，下边跟着鼠标走，不用像横向居中那样乘 2
@@ -534,7 +546,13 @@ export class WidgetHost {
       doc.removeEventListener("pointerup", up, true);
       doc.removeEventListener("pointercancel", up, true);
       root.removeClass("is-resizing");
-      if (Math.abs(w - w0) < 2) return;
+      if (Math.abs(w - w0) < 2) {
+        if (!hadW) {
+          cell.removeClass("has-w");
+          cell.style.removeProperty("--ggi-w");
+        }
+        return;
+      }
       const before = docLines(view);
       const img0 = p.block.imgs[0];
       const after = [...before];

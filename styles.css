@@ -19,6 +19,8 @@
 /* 题注：不撑宽，跟着图片宽度折行 */
 .ggi-cap { width: 0; min-width: 100%; margin-top: 0.45em; text-align: center; font-size: var(--font-smaller, 0.875em); line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
 .ggi-cap.is-hidden { display: none; }
+/* 点题注直接改 */
+.ggi-lp .ggi-cap { cursor: text; }
 .ggi-cap-italic .ggi-cap, .ggi-cap-italic .ggi-block input.ggi-cap-input { font-style: italic; }
 .ggi-block input.ggi-cap-input { width: 0; min-width: 100%; margin-top: 0.35em; text-align: center; font-size: var(--font-smaller, 0.875em); }
 
@@ -173,7 +175,8 @@
 .ggi-ed-wrap { position: relative; flex: none; }
 .ggi-ed-canvas { display: block; }
 .ggi-ed-foot { display: flex; align-items: center; gap: 8px; }
-.ggi-ed-size { flex: 1; color: var(--text-muted); font-size: var(--font-ui-small); }
+.ggi-ed-size { flex: 1; display: flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.ggi-ed-size input.ggi-ed-num { width: 5.5em; height: auto; padding: 2px 6px; font-size: var(--font-ui-small); text-align: right; }
 
 /* 裁剪框：外面压暗，三分线，八个手柄 */
 .ggi-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); outline: 1px solid rgba(255, 255, 255, 0.9); cursor: move; touch-action: none;
