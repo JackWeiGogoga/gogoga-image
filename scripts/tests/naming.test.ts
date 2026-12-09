@@ -93,3 +93,23 @@ test("{随机数}：默认 6 位小写字母数字，可指定位数，每次不
   // 没有 {序号}：重名先试原样，随机数重名的机会很小
   assert.match(pickName("{随机数}", v, () => false), /^[0-9a-z]{6}$/);
 });
+
+test("{笔记名:20}、{原名:n} 只取前几个字（B 站反馈：笔记名太长）", () => {
+  const note = "一篇标题特别特别长的读书笔记：关于图片插件的使用体验和一些想法";
+  const v = { note, date: D, orig: "Screenshot 2026-12-09 at 10.48.33" };
+  const n = renderName("{笔记名:20}-{日期}-{序号}", v, 1);
+  assert.equal(n, "一篇标题特别特别长的读书笔记：关于图片插-20261203-01");
+  assert.equal(Array.from(n.split("-")[0]).length, 20);
+  // 短的不动；英文别名一样
+  assert.equal(renderName("{note:20}", { ...v, note: "短" }, 1), "短");
+  // 截断处是空白、连字符就去掉
+  assert.equal(renderName("{原名:11}", v, 1), "Screenshot");
+  // emoji 算一个字
+  assert.equal(renderName("{笔记名:3}", { ...v, note: "🍎🍌🍇🍉" }, 1), "🍎🍌🍇");
+  // 批量改名认得出截过的名字
+  assert.ok(matchesTemplate("{笔记名:20}-{日期}-{序号}", n, note));
+  assert.ok(!matchesTemplate("{笔记名:20}-{日期}-{序号}", `${note}-20261209-01`, note));
+  assert.ok(matchesTemplate("{原名:5}-{序号}", "Scree-01", "x"));
+  // 保存文件夹模板里也能用
+  assert.equal(renderFolder("assets/{笔记名:4}", { note, noteFolder: "", date: D }), "assets/一篇标题");
+});

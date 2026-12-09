@@ -2,6 +2,7 @@
  * 粘贴、拖入图片的文件名模板。
  * 变量：{笔记名} {日期} {时间} {原名} {序号} {随机数} {md5:8}（英文别名 {note} {date} {time} {name} {seq} {random} {md5:8}）。
  * {随机数} 默认 6 位小写字母和数字，{随机数:8} 指定位数（B 站反馈：用 {序号} 怕和别的改名插件打架）。
+ * {笔记名:20}、{原名:20} 只取前 20 个字（B 站反馈：笔记名太长，文件名跟着太长）。
  * {序号} 两位起，从 01 开始找没被占用的；模板里没有 {序号} 时重名在后面加 -2、-3。
  */
 
@@ -17,6 +18,14 @@ export interface NameVars {
 }
 
 const pad = (n: number, w = 2): string => String(n).padStart(w, "0");
+
+/** 只取前 n 个字（按字符算，emoji、汉字都算一个）；截完去掉末尾的空白和连字符。n 不给就原样 */
+export function clip(s: string, n?: string): string {
+  if (!n) return s;
+  const max = Math.max(1, Number(n));
+  const chars = Array.from(s);
+  return chars.length <= max ? s : chars.slice(0, max).join("").replace(/[\s\-_.]+$/u, "");
+}
 
 /** 文件名里不能有的字符换成 -，首尾的点和空白去掉 */
 export function sanitize(name: string): string {
@@ -38,7 +47,7 @@ export function renderName(tpl: string, v: NameVars, seq: number): string {
     switch (key.toLowerCase()) {
       case "笔记名":
       case "note":
-        return v.note;
+        return clip(v.note, arg);
       case "日期":
       case "date":
         return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
@@ -47,7 +56,7 @@ export function renderName(tpl: string, v: NameVars, seq: number): string {
         return `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
       case "原名":
       case "name":
-        return v.orig;
+        return clip(v.orig, arg);
       case "序号":
       case "seq":
         return pad(seq);
@@ -119,7 +128,7 @@ export function matchesTemplate(tpl: string, base: string, note: string): boolea
     switch (key.toLowerCase()) {
       case "笔记名":
       case "note":
-        f = escapeRe(note.replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-").replace(/-{2,}/g, "-"));
+        f = escapeRe(clip(note.replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-").replace(/-{2,}/g, "-"), arg));
         break;
       case "日期":
       case "date":
@@ -131,7 +140,7 @@ export function matchesTemplate(tpl: string, base: string, note: string): boolea
         break;
       case "原名":
       case "name":
-        f = ".+";
+        f = arg ? `.{1,${Math.max(1, Number(arg))}}` : ".+";
         break;
       case "序号":
       case "seq":
@@ -197,11 +206,11 @@ export function renderFolder(tpl: string, v: FolderVars): string | null {
       parts.push(...v.noteFolder.split("/").filter((x) => x && x !== "." && x !== ".."));
       continue;
     }
-    const out = seg.replace(/\{([^{}]+)\}/g, (all, key: string) => {
+    const out = seg.replace(/\{([^{}:]+)(?::(\d+))?\}/g, (all, key: string, arg?: string) => {
       switch (key.toLowerCase()) {
         case "笔记名":
         case "note":
-          return v.note;
+          return clip(v.note, arg);
         case "笔记文件夹":
         case "notefolder":
           return v.noteFolder.replace(/\//g, "-");
