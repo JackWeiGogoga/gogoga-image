@@ -12,13 +12,10 @@ import { type App, Menu, MarkdownView, Notice, TFile } from "obsidian";
 import { parseImgLine, retargetImg } from "../core/blocks";
 import { type Gallery, openImageViewer } from "../core/image-viewer";
 import { t } from "../i18n";
-import { AnnotateModal } from "./annotate-modal";
-import { hasBackup, restoreBackup } from "./backups";
-import { EditModal, quickRotate, savedNotice } from "./edit-modal";
-import { canEdit, copyBase64 } from "./files";
-import { PerspectiveModal } from "./perspective-modal";
+import { savedNotice } from "./edit-modal";
+import { editItems } from "./edit-items";
+import { copyBase64 } from "./files";
 import { imgFile } from "./render";
-import { ResizeModal } from "./resize-modal";
 import { copyImage, obsidianText, type WidgetHost } from "./widget";
 
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "heic", "tif", "tiff"]);
@@ -123,58 +120,26 @@ function buildMenu(host: ReadingMenuHost, img: HTMLImageElement, view: MarkdownV
     m.addItem((i) => i.setSection("ggi-view").setTitle(t.copyImageLink).setIcon("link").onClick(() => void navigator.clipboard.writeText(web).then(() => new Notice(t.copied))));
     if (note) m.addItem((i) => i.setSection("ggi-edit").setTitle(t.downloadImage).setIcon("download").onClick(() => void host.widgets.localizeOne(note, web)));
   }
-  if (canEdit(file)) {
+  if (file) {
     const after = () => rerender(view);
-    m.addItem((i) => i.setSection("ggi-edit").setTitle(t.editImage).setIcon("crop").onClick(() => new EditModal(app, file, after).open()));
-    for (const [dir, title, icon] of [[-1, t.rotateLeft, "rotate-ccw"], [1, t.rotateRight, "rotate-cw"]] as const)
-      m.addItem((i) =>
-        i
-          .setSection("ggi-edit")
-          .setTitle(title)
-          .setIcon(icon)
-          .onClick(() => void quickRotate(app, file, dir).then((ok) => ok && after())),
+    // 页面上同一张图的第几次出现（标注另存后按它换链接）
+    const nth = () => {
+      const same = Array.from(view.containerEl.querySelectorAll<HTMLImageElement>(".markdown-reading-view .markdown-preview-view img")).filter(
+        (x) => x === img || fileOfImg(app, x, sourcePath) === file,
       );
-    m.addItem((i) =>
-      i
-        .setSection("ggi-edit")
-        .setTitle(t.annotate)
-        .setIcon("pencil-line")
-        .onClick(() => {
-          // 页面上同一张图的第几次出现
-          const same = Array.from(view.containerEl.querySelectorAll<HTMLImageElement>(".markdown-reading-view .markdown-preview-view img")).filter(
-            (x) => x === img || fileOfImg(app, x, sourcePath) === file,
-          );
-          const nth = Math.max(0, same.indexOf(img));
-          new AnnotateModal(
-            app,
-            file,
-            host.widgets.annotPrefs(),
-            (nf, created) => {
-              if (created && note) void relinkAnnotated(app, note, file, nf, nth).then((ok) => (ok ? undefined : savedNotice(nf)));
-              else {
-                savedNotice(nf);
-                after();
-              }
-            },
-            (pr) => host.widgets.saveAnnotPrefs(pr),
-          ).open();
-        }),
-    );
-    m.addItem((i) => i.setSection("ggi-edit").setTitle(t.resizeTitle).setIcon("scaling").onClick(() => new ResizeModal(app, file, after).open()));
-    m.addItem((i) => i.setSection("ggi-edit").setTitle(t.perspective).setIcon("scan").onClick(() => new PerspectiveModal(app, file, after).open()));
-    if (hasBackup(file))
-      m.addItem((i) =>
-        i
-          .setSection("ggi-edit")
-          .setTitle(t.restoreBefore)
-          .setIcon("history")
-          .onClick(() =>
-            void restoreBackup(file).then((ok) => {
-              if (ok) after();
-              new Notice(ok ? t.restored : t.restoreFailed);
-            }),
-          ),
-      );
+      return Math.max(0, same.indexOf(img));
+    };
+    for (const it of editItems(app, file, host.widgets, {
+      changed: after,
+      annotated: (nf, created) => {
+        if (created && note) void relinkAnnotated(app, note, file, nf, nth()).then((ok) => (ok ? undefined : savedNotice(nf)));
+        else {
+          savedNotice(nf);
+          after();
+        }
+      },
+    }))
+      m.addItem((i) => i.setSection("ggi-edit").setTitle(it.title).setIcon(it.icon).onClick(it.run));
   }
   // 原生：在新标签页打开、重命名、在系统里显示……（并触发 file-menu）
   if (file) app.workspace.handleLinkContextMenu(m, file.path, sourcePath);

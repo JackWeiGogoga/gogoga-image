@@ -7,7 +7,9 @@ import { readingMenuHandler } from "./obsidian/reading-menu";
 import { clickViewHandler } from "./obsidian/click-view";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
-import { hookAttachCommand, localize, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFor } from "./obsidian/paste";
+import { hookAttachCommand, localize, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFile, savePastedFor } from "./obsidian/paste";
+import { type EditCallbacks, type EditItem, editItems } from "./obsidian/edit-items";
+import { savedNotice } from "./obsidian/edit-modal";
 import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Target } from "./core/convert";
 import { BatchModal } from "./obsidian/batch";
 import { type Filter, LIBRARY_VIEW, LibraryView } from "./obsidian/library";
@@ -84,14 +86,27 @@ const DEFAULTS: Settings = {
 
 const IMAGE_EXT = new Set([...EDITABLE, "gif", "svg", "bmp", "avif"]);
 
+/**
+ * 给别的插件用的接口：`app.plugins.plugins["gogoga-image"].api`。
+ * - savePasted / savePastedFile：按本插件的命名、转格式、保存位置存一张粘贴的图（关了「粘贴时处理」返回 null，调用方照自己的方式存）
+ * - editItems：一张本地图的编辑项（和阅读视图右键里的一样），调用方放进自己的菜单
+ */
+export interface ImageApi {
+  version: number;
+  savePasted: (file: File, sourcePath: string) => Promise<string | null>;
+  savePastedFile: (file: File, sourcePath: string) => Promise<TFile | null>;
+  editItems: (file: TFile, cb: EditCallbacks) => EditItem[];
+  savedNotice: (f: TFile) => void;
+}
+
 export default class GogogaImage extends Plugin {
   settings: Settings = { ...DEFAULTS };
   /** 测试用 */
   host: WidgetHost | null = null;
   conflictNotice: Notice | null = null;
   pasteOpts: PasteOpts | null = null;
-  /** 给别的插件用的接口（见 savePastedFor） */
-  api: { savePasted: (file: File, sourcePath: string) => Promise<string | null> } | null = null;
+  /** 给别的插件用的接口（gogoga Table 格子里粘图、gogoga Mind Map 节点里粘图和编辑图片），见 ImageApi */
+  api: ImageApi | null = null;
   /** 最近用过的笔记（图片库「插入到笔记」插到这里） */
   lastMd: MarkdownView | null = null;
 
@@ -150,7 +165,13 @@ export default class GogogaImage extends Plugin {
     this.registerDomEvent(activeDocument, "click", clickView, true);
     this.registerEvent(this.app.workspace.on("window-open", (w) => this.registerDomEvent(w.doc, "click", clickView, true)));
     // 别的插件（gogoga Table 格子里粘图）调这个，按图片插件的命名、格式设置存
-    this.api = { savePasted: (file: File, sourcePath: string) => savePastedFor(po, file, sourcePath) };
+    this.api = {
+      version: 2,
+      savePasted: (file: File, sourcePath: string) => savePastedFor(po, file, sourcePath),
+      savePastedFile: (file: File, sourcePath: string) => savePastedFile(po, file, sourcePath),
+      editItems: (file: TFile, cb: EditCallbacks) => editItems(this.app, file, host, cb),
+      savedNotice: (f: TFile) => savedNotice(f),
+    };
     this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor, info) => onPasteOrDrop(po, evt, evt.clipboardData, editor, info)));
     this.registerEvent(this.app.workspace.on("editor-drop", (evt, editor, info) => onPasteOrDrop(po, evt, evt.dataTransfer, editor, info)));
     // 「插入附件」（命令、手机工具栏附件按钮）插的图也按粘贴的规则改名、转格式

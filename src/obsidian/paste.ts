@@ -71,13 +71,18 @@ export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, o
  * 设置里关掉了「接管粘贴」、不是图片、或者存失败时返回 null，对方照它自己的办法存
  */
 export async function savePastedFor(o: PasteOpts, file: File, sourcePath: string): Promise<string | null> {
+  const saved = await savePastedFile(o, file, sourcePath);
+  return saved ? "!" + o.app.fileManager.generateMarkdownLink(saved, sourcePath) : null;
+}
+
+/** 同上，返回存好的文件（调用方自己写链接，比如脑图一律写 ![[…]]）。关了「粘贴时处理」、不是图片、存失败都返回 null */
+export async function savePastedFile(o: PasteOpts, file: File, sourcePath: string): Promise<TFile | null> {
   if (!o.enabled()) return null;
   const ext = extOf(file);
   const note = o.app.vault.getAbstractFileByPath(sourcePath);
   if (!ext || !(note instanceof TFile)) return null;
   try {
-    const saved = await saveImage(o, new Uint8Array(await file.arrayBuffer()), ext, file.name.replace(/\.[^.]+$/, ""), note, new Date());
-    return "!" + o.app.fileManager.generateMarkdownLink(saved, note.path);
+    return await saveImage(o, new Uint8Array(await file.arrayBuffer()), ext, file.name.replace(/\.[^.]+$/, ""), note, new Date());
   } catch (err) {
     console.error("[gogoga-image] paste failed", err);
     return null;
