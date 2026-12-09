@@ -4,6 +4,16 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
+### 新增
+- 点题注就能直接改（B 站用户反馈），不用再先选中图片、点工具条上的题注按钮。并排里点哪张图自己的题注，就改哪一张。
+- 裁剪窗口里的宽、高可以直接输入（B 站用户反馈）。裁剪框左上角不动，不会超出图片；锁定比例时另一边跟着变。每次修改都能 ⌘Z 撤回；在框里按回车只应用数值，不会保存。
+
+### 修复
+- 没设过宽度的图（比如刚粘贴的截图）拖手柄缩放时，图片会跟着鼠标走了（B 站用户反馈）。以前要松手后才一下变小。
+- 标题里的图（比如 `### ![[图.png]]`）现在也能选中、编辑（B 站用户反馈）。在脑图模式下给标题节点粘贴图片，写进笔记的就是这种。改宽度后仍是标题；不能对齐、并排。
+
 ## [0.14.0] - 2026-12-09
 
 ### 新增
@@ -199,7 +209,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.15.0...HEAD
+[0.15.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...0.15.0
 [0.14.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...0.14.0
 [0.13.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...0.13.0
 [0.12.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.11.0...0.12.0
