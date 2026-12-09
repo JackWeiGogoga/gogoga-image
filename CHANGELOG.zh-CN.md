@@ -4,6 +4,12 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-09
+
+### 新增
+- 文件名模板里的笔记名、原文件名可以限制长度（B 站用户反馈）：`{笔记名:20}`、`{原名:20}` 只取前 20 个字，比如 `{笔记名:20}-{日期}-{序号}`，笔记名再长文件名也不会太长。截完去掉末尾的空格和连字符；保存文件夹的模板里也能用，批量改名认得出截过的名字。
+- 在 gogoga Mind Map 里编辑图片（B 站用户反馈）：脑图 1.21.0 起，右键节点里的图片有「编辑图片 ▸」，用的就是本插件的裁剪旋转、标注、调整原图尺寸、透视校正、恢复编辑前的版本；在脑图里粘贴的图片也交给本插件命名、转格式，和在 Markdown 里粘贴一样。
+
 ## [0.15.0] - 2026-12-09
 
 ### 新增
@@ -209,7 +215,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.15.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.0...HEAD
+[0.16.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.15.0...0.16.0
 [0.15.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...0.15.0
 [0.14.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...0.14.0
 [0.13.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.12.0...0.13.0
