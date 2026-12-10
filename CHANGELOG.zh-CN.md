@@ -4,6 +4,12 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-10
+
+### 修复
+- 从网页复制 SVG 图片粘贴到笔记里，图片显示不出来，笔记里还留下一长串 `%22%20viewBox…` 这样的编码（用户反馈）。SVG 里常有 `rgb(…)`、`url(#…)` 这类带括号的写法，以前转存时图片地址在第一个右括号处就断了。现在整张 SVG 会完整存到本地，链接换成本地图片。
+- 转存前会检查 SVG 是否完整。不完整的不保存，原链接留在笔记里，并提示没下载下来。
+
 ## [0.16.0] - 2026-12-09
 
 ### 新增
@@ -215,7 +221,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.1...HEAD
+[0.16.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.0...0.16.1
 [0.16.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.15.0...0.16.0
 [0.15.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...0.15.0
 [0.14.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.13.0...0.14.0
