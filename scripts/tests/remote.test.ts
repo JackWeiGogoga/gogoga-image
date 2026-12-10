@@ -19,6 +19,25 @@ test("找网络图片：http、尖括号、标题、data:image；本地和代码
   assert.equal(r.alt, "图");
 });
 
+test("地址里带括号：成对的括号算地址（SVG data URI 的 rgb(…)、url(#…)），不在第一个右括号截断", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" style="color:rgb(1,2,3)" viewBox="0 0 400 160"><rect fill="url(#g)" transform="translate(10, 20)"/></svg>';
+  const url = "data:image/svg+xml," + encodeURIComponent(svg);
+  assert.ok(url.includes("(") && url.includes(")"));
+  const md = `前面 ![](${url}) 后面 ![b](https://a.com/x_(1).png "t") 结尾`;
+  const rs = findRemote(md);
+  assert.deepEqual(rs.map((r) => r.url), [url, "https://a.com/x_(1).png"]);
+  assert.equal(md.slice(rs[0].from, rs[0].to), `![](${url})`);
+  assert.equal(new TextDecoder().decode(decodeDataUrl(rs[0].url)!), svg);
+  assert.equal(md.slice(rs[1].from, rs[1].to), '![b](https://a.com/x_(1).png "t")');
+});
+
+test("地址里转义的括号去掉反斜杠；括号不成对的不是链接", () => {
+  assert.deepEqual(findRemote("![](https://a.com/a\\(b.png)").map((r) => r.url), ["https://a.com/a(b.png"]);
+  assert.deepEqual(findRemote("![](https://a.com/a(b.png)").map((r) => r.url), []);
+  assert.deepEqual(findRemote("![](https://a.com/1.png)(注)").map((r) => r.url), ["https://a.com/1.png"]);
+  assert.deepEqual(findRemote("![](<https://a.com/a(b.png>)").map((r) => r.url), ["https://a.com/a(b.png"]);
+});
+
 test("只找范围里的", () => {
   const s = "![a](https://a/1.png)\n![b](https://a/2.png)";
   assert.deepEqual(findRemote(s, 22).map((r) => r.url), ["https://a/2.png"]);

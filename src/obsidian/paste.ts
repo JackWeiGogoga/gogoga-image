@@ -228,7 +228,14 @@ async function download(url: string): Promise<{ bytes: Uint8Array; ext: string }
   if (bytes.byteLength > MAX_BYTES) throw new Error("too large");
   const ext = sniffExt(bytes);
   if (!ext) throw new Error("not an image");
+  if (ext === "svg" && !wellFormedSvg(bytes)) throw new Error("broken svg");
   return { bytes, ext };
+}
+
+/** SVG 只看文件头认不出残缺（比如地址被截断，只剩 <svg style="color:rgb(1,2,3）：解析一遍，出错就不存，原链接留着 */
+function wellFormedSvg(bytes: Uint8Array): boolean {
+  const doc = new DOMParser().parseFromString(new TextDecoder().decode(bytes), "image/svg+xml");
+  return !doc.querySelector("parsererror") && doc.documentElement.localName === "svg";
 }
 
 /** 下载这些地址，存成本地图片，把笔记里指向它们的链接换掉；失败的留原链接、列出来 */

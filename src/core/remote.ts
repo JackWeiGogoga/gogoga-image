@@ -10,8 +10,64 @@ export interface RemoteImg {
   url: string;
 }
 
-/** ![alt](url "title") 或 ![alt](<url>)；url 是 http(s) 或 data:image */
-const MD_IMG = /!\[((?:\\.|[^\]\\\n])*)\]\(\s*(<[^>\n]+>|[^\s)]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/g;
+/** ![alt]( 的开头；后面的地址、标题、右括号由 parseDest 一个个字符读 */
+const MD_IMG_HEAD = /!\[((?:\\.|[^\]\\\n])*)\]\(/g;
+const PUNCT = /[!-/:-@[-`{-~]/;
+
+/**
+ * 从 ![alt]( 后面读 url "title")：返回去掉转义的地址和右括号后的位置；不是合法链接返回 null。
+ * 按 CommonMark：不带尖括号的地址里圆括号要成对（SVG 的 rgb(…)、url(#…)、translate(…) 会带括号），反斜杠转义的括号不算。
+ */
+function parseDest(text: string, i: number): { url: string; end: number } | null {
+  const ws = (): void => {
+    while (i < text.length && /[ \t]/.test(text[i])) i++;
+    if (text[i] === "\n") {
+      i++;
+      while (i < text.length && /[ \t]/.test(text[i])) i++;
+    }
+  };
+  ws();
+  let url = "";
+  if (text[i] === "<") {
+    const close = text.indexOf(">", i + 1);
+    const raw = close < 0 ? "" : text.slice(i + 1, close);
+    if (!raw || /[\n<]/.test(raw)) return null;
+    url = raw;
+    i = close + 1;
+  } else {
+    let depth = 0;
+    const from = i;
+    for (; i < text.length; i++) {
+      const c = text[i];
+      if (c === "\\" && i + 1 < text.length && PUNCT.test(text[i + 1])) {
+        url += text[++i];
+        continue;
+      }
+      if (/\s/.test(c) || c.charCodeAt(0) < 0x20) break;
+      if (c === "(") depth++;
+      else if (c === ")") {
+        if (depth === 0) break;
+        depth--;
+      }
+      url += c;
+    }
+    if (i === from || depth !== 0) return null;
+  }
+  const beforeTitle = i;
+  ws();
+  if (i > beforeTitle && /["'(]/.test(text[i] ?? "")) {
+    const close = text[i] === "(" ? ")" : text[i];
+    let j = i + 1;
+    for (; j < text.length && text[j] !== close; j++) {
+      if (text[j] === "\\") j++;
+      else if (text[j] === "\n" && text[j + 1] === "\n") return null;
+    }
+    if (j >= text.length) return null;
+    i = j + 1;
+    ws();
+  }
+  return text[i] === ")" ? { url, end: i + 1 } : null;
+}
 
 /** 代码块、行内代码的范围：里面的链接不动 */
 function codeRanges(text: string): [number, number][] {
@@ -34,16 +90,17 @@ export function isRemote(url: string): boolean {
 export function findRemote(text: string, from = 0, to = text.length): RemoteImg[] {
   const code = codeRanges(text);
   const out: RemoteImg[] = [];
-  MD_IMG.lastIndex = 0;
-  for (let m: RegExpExecArray | null; (m = MD_IMG.exec(text)); ) {
+  MD_IMG_HEAD.lastIndex = 0;
+  for (let m: RegExpExecArray | null; (m = MD_IMG_HEAD.exec(text)); ) {
     const a = m.index;
-    const b = a + m[0].length;
+    const d = parseDest(text, a + m[0].length);
+    if (!d) continue;
+    const b = d.end;
+    MD_IMG_HEAD.lastIndex = b;
     if (a < from || b > to) continue;
     if (code.some(([x, y]) => a >= x && a < y)) continue;
-    let url = m[2];
-    if (url.startsWith("<")) url = url.slice(1, -1);
-    if (!isRemote(url)) continue;
-    out.push({ from: a, to: b, alt: m[1].replace(/\\(.)/g, "$1"), url });
+    if (!isRemote(d.url)) continue;
+    out.push({ from: a, to: b, alt: m[1].replace(/\\(.)/g, "$1"), url: d.url });
   }
   return out;
 }
