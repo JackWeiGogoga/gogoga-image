@@ -4,6 +4,15 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-11
+
+### Added
+- See how much was saved (#8): after a pasted or dropped image is converted or downsized, a notice shows its size before and after, e.g. "Image compressed: 1.2 MB → 180 KB (85% smaller)", and goes away after a few seconds. Several images at once share one notice; nothing is shown when nothing got smaller. Turn it off with "Show how much was saved" in settings (on by default).
+- Type part of the file name yourself (#9): put `{prompt}` in the file name template and you're asked for some text when you paste or drop, with a preview of the resulting name. For example `{YYYY-MM-DD HH_mm }{prompt}` saves "2026-12-11 15_30 sunset.png". Several images at once are asked about once; press Esc, click Skip or leave it empty to drop that part along with the extra separator.
+
+### Fixed
+- Spaces inside a date format in braces were dropped: the trailing space in `{YYYY-MM-DD HH_mm }` is now kept.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added
@@ -236,7 +245,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.19.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.20.0...HEAD
+[0.20.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.19.0...0.20.0
 [0.19.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.18.0...0.19.0
 [0.18.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.17.0...0.18.0
 [0.17.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.1...0.17.0

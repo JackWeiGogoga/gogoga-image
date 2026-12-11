@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.20.0",
+  "date": "2026-12-11",
+  "zh": "### 新增\n- 压缩后提示省了多少（#8）：粘贴、拖入的图片转了格式或缩小后，右上角提示前后大小，比如「图片已压缩：1.2 MB → 180 KB（省 85%）」，几秒后自动消失。一次几张合成一条；没压缩、没变小时不提示。设置里的「压缩后提示省了多少」可以关，默认开。\n- 文件名里填一段自己的文字（#9）：文件名模板里写 `{输入}`（英文 `{prompt}`），粘贴、拖入后先弹框让你填，框里能看到会起成的文件名，例如 `{YYYY-MM-DD HH_mm }{输入}` 存成「2026-12-11 15_30 海边日落.png」。一次几张只问一次；按 Esc、点「跳过」或者不填，这一段连同多出来的分隔符一起去掉。\n\n### 修复\n- 日期格式写在花括号里的空格被吃掉：`{YYYY-MM-DD HH_mm }` 结尾的空格现在会保留。",
+  "en": "### Added\n- See how much was saved (#8): after a pasted or dropped image is converted or downsized, a notice shows its size before and after, e.g. \"Image compressed: 1.2 MB → 180 KB (85% smaller)\", and goes away after a few seconds. Several images at once share one notice; nothing is shown when nothing got smaller. Turn it off with \"Show how much was saved\" in settings (on by default).\n- Type part of the file name yourself (#9): put `{prompt}` in the file name template and you're asked for some text when you paste or drop, with a preview of the resulting name. For example `{YYYY-MM-DD HH_mm }{prompt}` saves \"2026-12-11 15_30 sunset.png\". Several images at once are asked about once; press Esc, click Skip or leave it empty to drop that part along with the extra separator.\n\n### Fixed\n- Spaces inside a date format in braces were dropped: the trailing space in `{YYYY-MM-DD HH_mm }` is now kept."
+ },
+ {
   "version": "0.19.0",
   "date": "2026-12-11",
   "zh": "### 新增\n- 文件名模板可以自定义日期时间格式（用户反馈）：`{日期:YYYYMMDDHHmmss}`，写法同 moment（`YYYY` `MM` `DD` `HH` `mm` `ss` `SSS` 等，`[文字]` 原样输出），例如 `image-{日期:YYYYMMDDHHmmssSS}` 存成 `image-2026121115304512`。从 Image auto upload 等插件搬来的 `image-{YYYYMMDDHHmmssSS}` 直接能用。保存位置模板也能用，例如 `assets/{日期:YYYY-MM}`；批量改名认得出这样起的名字。原来的 `{日期}` `{时间}` 不变。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-08",
   "zh": "### 新增\n- 图片链接的悬停预览里、点图片链接打开的单独图片标签页里，点一下图片就打开大图查看器，能缩放、拖动（[#5](https://github.com/JackWeiGogoga/gogoga-image/issues/5)）。手机上点图片链接看图时也能放大了。\n\n### 改进\n- 文件名模板用了 `{md5}` 时，内容完全相同的图片只存一份（[#4](https://github.com/JackWeiGogoga/gogoga-image/issues/4)）：再粘贴、拖入同一张图，直接用已有那张，不再存成「xxx-2」。\n- 批量处理里按 `{md5}` 模板改名时，如果发现和同文件夹里已有的图片内容完全一样（比如以前粘出来的「xxx-2」），这几张不改名，完成后问你要不要合并：合并后笔记和白板里的链接改指向留下的那张，重复的移进回收站。",
   "en": "### Added\n- Click an image in a link's hover preview, or in an image opened in its own tab, to open it in the image viewer with zoom and pan ([#5](https://github.com/JackWeiGogoga/gogoga-image/issues/5)). On phones, images opened from a link can now be zoomed too.\n\n### Changed\n- With `{md5}` in the file name template, identical images are stored once ([#4](https://github.com/JackWeiGogoga/gogoga-image/issues/4)): pasting or dropping the same image again reuses the existing file instead of saving \"xxx-2\".\n- When batch renaming with an `{md5}` template, images identical to one already in the same folder (such as old \"xxx-2\" copies) are left as they are, and afterwards you're asked whether to merge them: links in notes and canvases are pointed at the kept image and the duplicates go to the trash."
- },
- {
-  "version": "0.11.0",
-  "date": "2026-12-08",
-  "zh": "### 新增\n- 阅读模式下右键图片有菜单了（[#3](https://github.com/JackWeiGogoga/gogoga-image/issues/3)）：并排、拼图里的图和网络图片以前右键没有反应。菜单里有复制图片、看大图（能左右切换这篇的其它图）；库里的图还有复制为 Base64、编辑图片、旋转、标注、调整原图尺寸、透视校正，以及原来的在新标签页打开、重命名等项。\n- 网络图片右键多了「复制图片链接」和「下载到本地」，阅读模式和编辑模式都有。下载后存到附件位置、按命名模板起名，笔记里这张图换成本地链接；编辑模式下 ⌘Z 撤回。",
-  "en": "### Added\n- Right-clicking an image in Reading view now opens a menu ([#3](https://github.com/JackWeiGogoga/gogoga-image/issues/3)); images in side-by-side rows, grids and web images used to show nothing. It has Copy image and View image (switch to the note's other images with the arrow keys). Images in the vault also get Copy as Base64, Edit image, rotate, Annotate, Resize original, Perspective correction, plus the usual Open in new tab, Rename and so on.\n- Web images get \"Copy image link\" and \"Download to vault\" in both Reading view and the editor. Downloading saves the image to the attachment location with your naming template and switches this image's link to the local file; in the editor ⌘Z undoes it."
  }
 ];
