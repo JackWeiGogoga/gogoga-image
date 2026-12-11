@@ -4,6 +4,11 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
+### 新增
+- 图片默认居中（B 站反馈）：在插件设置里打开「图片默认居中」，单独一行、没设过对齐的图片就会居中，编辑和阅读视图都生效，粘贴进来的图片直接居中。点过左对齐、右对齐的图片不变，列表和引用里的图片也不动。工具条、改大小的手柄、「从库里插入图片」和「统一图片大小和对齐」都会把居中当成默认。不用装 gogoga 主题；已经在用主题「图片居中」的，两个开关开一个就行。笔记内容不会改，关掉就恢复靠左。
+
 ## [0.16.1] - 2026-12-10
 
 ### 修复
@@ -221,7 +226,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.17.0...HEAD
+[0.17.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.1...0.17.0
 [0.16.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.0...0.16.1
 [0.16.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.15.0...0.16.0
 [0.15.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.14.0...0.15.0
