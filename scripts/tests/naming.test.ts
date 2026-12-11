@@ -113,3 +113,28 @@ test("{笔记名:20}、{原名:n} 只取前几个字（B 站反馈：笔记名�
   // 保存文件夹模板里也能用
   assert.equal(renderFolder("assets/{笔记名:4}", { note, noteFolder: "", date: D }), "assets/一篇标题");
 });
+
+test("日期自定义格式：{日期:格式}、{date:格式}、整个就是格式（微信群反馈）", () => {
+  const t = new Date(2026, 11, 3, 21, 5, 7, 486);
+  const v = { note: "海边", date: t, orig: "image" };
+  assert.equal(renderName("image-{YYYYMMDDHHmmssSS}", v, 1), "image-2026120321050748");
+  assert.equal(renderName("image-{日期:YYYYMMDDHHmmssSSS}", v, 1), "image-20261203210507486");
+  assert.equal(renderName("{date:YY-M-D_h.mm A}", v, 1), "26-12-3_9.05 PM");
+  // [文字] 原样；冒号这类文件名不能有的字符换成 -
+  assert.equal(renderName("{日期:YYYY[年]MM[月]}-{日期:HH:mm}", v, 1), "2026年12月-21-05");
+  // 原来的写法不变；数字参数照旧不算格式
+  assert.equal(renderName("{日期}{时间}", v, 1), "20261203210507");
+  assert.equal(renderName("{日期:8}", v, 1), "20261203");
+  // 全是单字母记号、或者根本不是记号的，照旧原样留下
+  assert.equal(renderName("{Hash}-{序号}", v, 2), "{Hash}-02");
+  assert.equal(renderName("{笔记名:abc}", v, 1), "{笔记名-abc}");
+  // 批量改名认得出
+  assert.ok(matchesTemplate("image-{YYYYMMDDHHmmssSS}", "image-2026120321050748", "x"));
+  assert.ok(matchesTemplate("image-{YYYYMMDDHHmmssSS}", "image-2026120321050748-2", "x"));
+  assert.ok(!matchesTemplate("image-{YYYYMMDDHHmmssSS}", "image-20261203210507", "x"));
+  assert.ok(matchesTemplate("{日期:YYYY[年]MM[月]}-{日期:HH:mm}", "2026年12月-21-05", "x"));
+  assert.ok(matchesTemplate("{date:h A}", "9 PM", "x"));
+  // 保存文件夹模板里也能用
+  assert.equal(renderFolder("assets/{日期:YYYY-MM}/{DD}", { note: "n", noteFolder: "", date: t }), "assets/2026-12/03");
+  assert.equal(renderFolder("assets/{YYYY}/{MM}", { note: "n", noteFolder: "", date: t }), "assets/2026/12");
+});

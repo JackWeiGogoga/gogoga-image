@@ -4,6 +4,11 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
+### Added
+- Your own date and time format in the file name template (user feedback): `{date:YYYYMMDDHHmmss}`, written as in moment (`YYYY` `MM` `DD` `HH` `mm` `ss` `SSS` and so on, `[text]` kept as is). For example `image-{date:YYYYMMDDHHmmssSS}` saves `image-2026121115304512`. A template like `image-{YYYYMMDDHHmmssSS}` copied from Image auto upload and similar plugins works as is. It works in the folder template too, e.g. `assets/{date:YYYY-MM}`, and batch rename recognizes these names. `{date}` and `{time}` are unchanged.
+
 ## [0.18.0] - 2026-12-11
 
 ### Added
@@ -231,7 +236,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.18.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.19.0...HEAD
+[0.19.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.18.0...0.19.0
 [0.18.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.17.0...0.18.0
 [0.17.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.1...0.17.0
 [0.16.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.16.0...0.16.1

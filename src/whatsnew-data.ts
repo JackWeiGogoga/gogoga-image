@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.19.0",
+  "date": "2026-12-11",
+  "zh": "### 新增\n- 文件名模板可以自定义日期时间格式（用户反馈）：`{日期:YYYYMMDDHHmmss}`，写法同 moment（`YYYY` `MM` `DD` `HH` `mm` `ss` `SSS` 等，`[文字]` 原样输出），例如 `image-{日期:YYYYMMDDHHmmssSS}` 存成 `image-2026121115304512`。从 Image auto upload 等插件搬来的 `image-{YYYYMMDDHHmmssSS}` 直接能用。保存位置模板也能用，例如 `assets/{日期:YYYY-MM}`；批量改名认得出这样起的名字。原来的 `{日期}` `{时间}` 不变。",
+  "en": "### Added\n- Your own date and time format in the file name template (user feedback): `{date:YYYYMMDDHHmmss}`, written as in moment (`YYYY` `MM` `DD` `HH` `mm` `ss` `SSS` and so on, `[text]` kept as is). For example `image-{date:YYYYMMDDHHmmssSS}` saves `image-2026121115304512`. A template like `image-{YYYYMMDDHHmmssSS}` copied from Image auto upload and similar plugins works as is. It works in the folder template too, e.g. `assets/{date:YYYY-MM}`, and batch rename recognizes these names. `{date}` and `{time}` are unchanged."
+ },
+ {
   "version": "0.18.0",
   "date": "2026-12-11",
   "zh": "### 新增\n- 更新提示：插件更新后，右下角提示一下更新到了哪个版本，带「查看更新内容」按钮，点了才打开，不打断手上的事；命令面板里的「查看更新内容」随时能看，设置里能关。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-08",
   "zh": "### 新增\n- 阅读模式下右键图片有菜单了（[#3](https://github.com/JackWeiGogoga/gogoga-image/issues/3)）：并排、拼图里的图和网络图片以前右键没有反应。菜单里有复制图片、看大图（能左右切换这篇的其它图）；库里的图还有复制为 Base64、编辑图片、旋转、标注、调整原图尺寸、透视校正，以及原来的在新标签页打开、重命名等项。\n- 网络图片右键多了「复制图片链接」和「下载到本地」，阅读模式和编辑模式都有。下载后存到附件位置、按命名模板起名，笔记里这张图换成本地链接；编辑模式下 ⌘Z 撤回。",
   "en": "### Added\n- Right-clicking an image in Reading view now opens a menu ([#3](https://github.com/JackWeiGogoga/gogoga-image/issues/3)); images in side-by-side rows, grids and web images used to show nothing. It has Copy image and View image (switch to the note's other images with the arrow keys). Images in the vault also get Copy as Base64, Edit image, rotate, Annotate, Resize original, Perspective correction, plus the usual Open in new tab, Rename and so on.\n- Web images get \"Copy image link\" and \"Download to vault\" in both Reading view and the editor. Downloading saves the image to the attachment location with your naming template and switches this image's link to the local file; in the editor ⌘Z undoes it."
- },
- {
-  "version": "0.10.3",
-  "date": "2026-12-08",
-  "zh": "### 新增\n- 环绕的图片旁边的字比图片短、笔记到这里就完了时，在实时预览里点图片下面的空白，会在图片下面新起一行、光标放过去，不用再一直回车（用户反馈）。环绕段数同时记成现有的段数，⌘Z 一步撤回。\n\n### 修复\n- 点图片旁边的空白处，有时图片像被选中、别的插件的文字格式条冒出来，光标在图片前面和下一行开头之间闪（用户反馈）。原因是按下后鼠标稍微一动（Windows 上按着不动也会）就被当成拖着选文字；现在挪过几像素才算拖选。",
-  "en": "### Added\n- When the text beside a wrapped image is shorter than the image and the note ends there, clicking the empty space below the image in Live Preview starts a new line under it with the cursor there, instead of pressing Enter over and over (user feedback). The number of wrapped paragraphs is set to the current count; ⌘Z undoes it in one step.\n\n### Fixed\n- Clicking the empty space beside an image sometimes looked like it selected the image, brought up another plugin's text formatting bar, and made the cursor flicker between before the image and the start of the next line (user feedback). The slightest mouse movement after pressing (or none at all on Windows) was taken as dragging to select text; now it takes a few pixels."
  }
 ];

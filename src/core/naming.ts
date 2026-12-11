@@ -3,6 +3,8 @@
  * 变量：{笔记名} {日期} {时间} {原名} {序号} {随机数} {md5:8}（英文别名 {note} {date} {time} {name} {seq} {random} {md5:8}）。
  * {随机数} 默认 6 位小写字母和数字，{随机数:8} 指定位数（B 站反馈：用 {序号} 怕和别的改名插件打架）。
  * {笔记名:20}、{原名:20} 只取前 20 个字（B 站反馈：笔记名太长，文件名跟着太长）。
+ * {日期:YYYYMMDDHHmmssSS} 按 moment 的写法自定义日期时间格式；从别的插件搬来的 {YYYYMMDDHHmmss} 这种
+ * 整个都是日期记号的也认（微信群反馈）。见 formatDate。
  * {序号} 两位起，从 01 开始找没被占用的；模板里没有 {序号} 时重名在后面加 -2、-3。
  */
 
@@ -43,7 +45,10 @@ export function hasSeq(tpl: string): boolean {
 export function renderName(tpl: string, v: NameVars, seq: number): string {
   const d = v.date;
   let hash: string | null = null;
-  const out = (tpl.trim() || DEFAULT_TEMPLATE).replace(/\{([^{}:]+)(?::(\d+))?\}/g, (all, key: string, arg?: string) => {
+  const out = (tpl.trim() || DEFAULT_TEMPLATE).replace(VAR, (all, key: string, arg?: string) => {
+    const fmt = dateFormatOf(key, arg);
+    if (fmt !== null) return formatDate(fmt, d);
+    if (arg !== undefined && !/^\d+$/.test(arg)) return all;
     switch (key.toLowerCase()) {
       case "笔记名":
       case "note":
@@ -123,8 +128,14 @@ export function matchesTemplate(tpl: string, base: string, note: string): boolea
   const src = tpl.trim() || DEFAULT_TEMPLATE;
   const frags: string[] = [];
   // 先把变量换成占位符，和 renderName 一样整体清洗一遍，再换成正则片段
-  const marked = src.replace(/\{([^{}:]+)(?::(\d+))?\}/g, (all, key: string, arg?: string) => {
+  const marked = src.replace(VAR, (all, key: string, arg?: string) => {
     let f: string | null;
+    const fmt = dateFormatOf(key, arg);
+    if (fmt !== null) {
+      frags.push(dateFormatRe(fmt));
+      return `\uE000${frags.length - 1}\uE000`;
+    }
+    if (arg !== undefined && !/^\d+$/.test(arg)) return all;
     switch (key.toLowerCase()) {
       case "笔记名":
       case "note":
@@ -167,6 +178,73 @@ export function matchesTemplate(tpl: string, base: string, note: string): boolea
   return new RegExp(`^${re}${dup}$`, "u").test(base);
 }
 
+/* ---------- 日期自定义格式（moment 的常用记号，自己实现：core 不依赖 Obsidian） ---------- */
+
+/** {名字} 或 {名字:参数}；参数可以是数字（截断、位数）或日期格式 */
+const VAR = /\{([^{}:]+)(?::([^{}]+))?\}/g;
+
+/** 长的在前，按顺序最长匹配；[文字] 原样输出 */
+const DATE_TOKEN = /\[[^\]]*\]|YYYY|YY|MM|M|DD|D|HH|H|hh|h|mm|m|ss|s|SSS|SS|S|A|a/g;
+
+/** 整个都是日期记号和分隔符，并且有两个字母的记号（YY MM DD HH mm ss…）：当成日期格式（{YYYYMMDDHHmmss}）。{Hash} 这种碰巧全是单字母记号的不算 */
+const BARE_DATE = /^(?:\[[^\]]*\]|YYYY|YY|MM|M|DD|D|HH|H|hh|h|mm|m|ss|s|SSS|SS|S|A|a|[-_. ])+$/;
+
+/** 这个变量是日期格式就返回格式，否则 null。{日期:格式}、{date:格式}，或者整个就是格式 */
+export function dateFormatOf(key: string, arg?: string): string | null {
+  const k = key.trim();
+  if (arg !== undefined && (k === "日期" || k.toLowerCase() === "date") && !/^\d+$/.test(arg)) return arg;
+  if (arg === undefined && BARE_DATE.test(k) && /YY|MM|DD|HH|hh|mm|ss/.test(k.replace(/\[[^\]]*\]/g, ""))) return k;
+  return null;
+}
+
+/** 按 moment 的写法格式化：YYYY YY MM M DD D HH H hh h mm m ss s SSS SS S A a，[文字] 原样 */
+export function formatDate(fmt: string, d: Date): string {
+  const h12 = d.getHours() % 12 || 12;
+  const ms = d.getMilliseconds();
+  return fmt.replace(DATE_TOKEN, (t) => {
+    if (t.startsWith("[")) return t.slice(1, -1);
+    switch (t) {
+      case "YYYY": return String(d.getFullYear()).padStart(4, "0");
+      case "YY": return pad(d.getFullYear() % 100);
+      case "MM": return pad(d.getMonth() + 1);
+      case "M": return String(d.getMonth() + 1);
+      case "DD": return pad(d.getDate());
+      case "D": return String(d.getDate());
+      case "HH": return pad(d.getHours());
+      case "H": return String(d.getHours());
+      case "hh": return pad(h12);
+      case "h": return String(h12);
+      case "mm": return pad(d.getMinutes());
+      case "m": return String(d.getMinutes());
+      case "ss": return pad(d.getSeconds());
+      case "s": return String(d.getSeconds());
+      case "SSS": return pad(ms, 3);
+      case "SS": return pad(Math.floor(ms / 10));
+      case "S": return String(Math.floor(ms / 100));
+      case "A": return d.getHours() < 12 ? "AM" : "PM";
+      default: return d.getHours() < 12 ? "am" : "pm";
+    }
+  });
+}
+
+/** 批量改名认名字用：日期格式 → 正则片段。文字部分按文件名清洗（: 之类换成 -） */
+function dateFormatRe(fmt: string): string {
+  const re: Record<string, string> = {
+    YYYY: "\\d{4}", YY: "\\d{2}", MM: "\\d{2}", M: "\\d{1,2}", DD: "\\d{2}", D: "\\d{1,2}",
+    HH: "\\d{2}", H: "\\d{1,2}", hh: "\\d{2}", h: "\\d{1,2}", mm: "\\d{2}", m: "\\d{1,2}",
+    ss: "\\d{2}", s: "\\d{1,2}", SSS: "\\d{3}", SS: "\\d{2}", S: "\\d", A: "(?:AM|PM)", a: "(?:am|pm)",
+  };
+  const lit = (x: string) => escapeRe(x.replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-"));
+  let out = "";
+  let last = 0;
+  for (const m of fmt.matchAll(DATE_TOKEN)) {
+    out += lit(fmt.slice(last, m.index));
+    out += m[0].startsWith("[") ? lit(m[0].slice(1, -1)) : re[m[0]];
+    last = m.index + m[0].length;
+  }
+  return out + lit(fmt.slice(last));
+}
+
 /** n 位小写字母和数字 */
 export function randomId(n: number): string {
   const abc = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -206,7 +284,10 @@ export function renderFolder(tpl: string, v: FolderVars): string | null {
       parts.push(...v.noteFolder.split("/").filter((x) => x && x !== "." && x !== ".."));
       continue;
     }
-    const out = seg.replace(/\{([^{}:]+)(?::(\d+))?\}/g, (all, key: string, arg?: string) => {
+    const out = seg.replace(VAR, (all, key: string, arg?: string) => {
+      const fmt = dateFormatOf(key, arg);
+      if (fmt !== null) return formatDate(fmt, d);
+      if (arg !== undefined && !/^\d+$/.test(arg)) return all;
       switch (key.toLowerCase()) {
         case "笔记名":
         case "note":
