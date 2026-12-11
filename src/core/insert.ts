@@ -96,3 +96,32 @@ export function joinPasted(real: string[], line: number, ch: number, links: stri
   // 块 id 跟着挪到新的最后一行
   return { from: start, to: target, lines: [...placeBid([...b.imgs.map((i) => i.raw), ...links]), text] };
 }
+
+/** 列表图后面新起一项用的记号：缩进、符号不变，序号加一，任务框换成没勾的 */
+export function nextListPrefix(prefix: string): string {
+  // 标题里的图：后面新起普通的一行，不再接一个标题
+  if (prefix.startsWith("#")) return "";
+  return prefix
+    .replace(/^([ \t]*)(\d{1,9})([.)])/, (_m, sp: string, n: string, d: string) => `${sp}${Number(n) + 1}${d}`)
+    .replace(/\[[xX]\]/, "[ ]");
+}
+
+/** 一行里只有列表记号（「- 」「1. 」「- [ ] 」，或标题记号「## 」），后面还没写字 */
+const ONLY_PREFIX = /^(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)$/;
+
+/**
+ * 光标停在只有列表记号的一行（「- 」后面，#12）：图片直接接在记号后面，不另起一行。
+ * 几张时第一张接在这一项，其余各起一项（序号接着编）。不是这种情况返回 null
+ */
+export function listPasted(before: string, after: string, links: string[], width: number): string | null {
+  if (!ONLY_PREFIX.test(before) || after.trim() || !links.length) return null;
+  const sized = pastedLines(links, { width, row: false });
+  let prefix = before;
+  return sized
+    .map((l, i) => {
+      if (i === 0) return l;
+      prefix = nextListPrefix(prefix);
+      return prefix + l;
+    })
+    .join("\n");
+}

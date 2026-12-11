@@ -137,6 +137,16 @@ function readParams(parts: string[]): Pick<Img, "alt" | "width" | "height" | "al
   return out;
 }
 
+/**
+ * 题注写进替代文字（#11，「把替代文字当题注」开着时）：方括号、竖线会把链接拆坏，换掉；
+ * 整段像尺寸（800、800x600）或对齐（left）时会被读成别的东西，返回 null，调用方改存进注释
+ */
+export function altCaption(text: string): string | null {
+  const v = text.replace(/[[\]]/g, "").replace(/\|/g, "/").replace(/\s+/g, " ").trim();
+  if (SIZE_RE.test(v) || ALIGNS.includes(v.toLowerCase() as Align)) return null;
+  return v;
+}
+
 const WIKI_RE = /^!\[\[([^\]|]+)((?:\|[^\]]*)?)\]\]$/;
 const MD_RE = /^!\[([^\]]*)\]\((<[^>]+>|[^\s)]+)(\s+"[^"]*")?\)$/;
 /**

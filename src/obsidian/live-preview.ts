@@ -15,6 +15,7 @@ import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type Vi
 import { editorInfoField, editorLivePreviewField } from "obsidian";
 import { belowWrap, type Block, collapseEdit, type Expanded, expandInline, findBlocks, lastLine, toReal, wrapEnd } from "../core/blocks";
 import { removeImg } from "../core/ops";
+import { nextListPrefix } from "../core/insert";
 import { imageEpoch, renderBlock } from "./render";
 import type { WidgetHost } from "./widget";
 
@@ -562,12 +563,6 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
   return [blocksField, padsField, lisField, decoField, selField, keepCursorOut, keys, input, clip, below, viewPlugin, EditorView.editorAttributes.compute([selField], (s): Record<string, string> => (s.field(selField) ? { class: "ggi-has-selected" } : {}))];
 }
 
-/** 列表图后面新起一项用的记号：缩进、符号不变，序号加一 */
-export function nextListPrefix(prefix: string): string {
-  // 标题里的图：后面新起普通的一行，不再接一个标题
-  if (prefix.startsWith("#")) return "";
-  return prefix.replace(/^([ \t]*)(\d{1,9})([.)])/, (_m, sp: string, n: string, d: string) => `${sp}${Number(n) + 1}${d}`);
-}
 
 /** 块后面一行的开头按 Backspace：先选中块（这一行是空的就顺手删掉） */
 function backspaceAfter(view: EditorView, field: BlocksField, select: (v: EditorView, p: BlockPos, idx: number) => void): boolean {

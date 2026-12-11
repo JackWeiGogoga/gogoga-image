@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { openPalette, pushRecent } from "./palette";
 import { canvasBytes, folderOf, freePath, loadImage, overwriteKeepingTrash, toBuffer } from "./files";
 import { putBackup } from "./backups";
+import { mergeImage } from "./move";
 
 type TextShape = Extract<Shape, { t: "text" }>;
 
@@ -842,6 +843,21 @@ export class AnnotateModal extends Modal {
     this.commitText();
     if (!this.base || !this.srcFile || this.saving) return;
     if (!this.target && this.shapes.length === 0) return this.close();
+    // 标注过的图把标注全删了（#10）：用到它的链接改回原图，标注图进回收站（按 Obsidian 的删除设置），不再留一张和原图一样的副本
+    if (this.target && this.shapes.length === 0 && this.srcFile !== this.target) {
+      this.saving = true;
+      const gone = this.target;
+      try {
+        await mergeImage(this.app, gone, this.srcFile);
+        this.close();
+        new Notice(t.annotCleared(gone.name, this.srcFile.name));
+      } catch (err) {
+        console.error("[gogoga-image] annotate clear failed", err);
+        new Notice(t.saveFailed);
+        this.saving = false;
+      }
+      return;
+    }
     this.saving = true;
     try {
       const out = createEl("canvas");

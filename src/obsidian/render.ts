@@ -40,6 +40,9 @@ let captionAlt = false;
 export function setCaptionAlt(on: boolean): void {
   captionAlt = on;
 }
+export function isCaptionAlt(): boolean {
+  return captionAlt;
+}
 
 export interface RenderOpts {
   app: App;

@@ -9,10 +9,10 @@ import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, se
 import { type Align, editMeta, applyEdits, findBlocks, toExpanded, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
 import { type Gallery, openImageViewer } from "../shared/image-viewer";
 import { arrange, joinRow, MAX_ROW, mergeNext, mergeNextIsRow, moveTo, newRow, nextMergeable, removeImg, type Side, splitOut, type Where } from "../core/ops";
-import { blockId, MAX_GRID, placeBid, rowOfImg, rowsOf } from "../core/blocks";
+import { altCaption, blockId, MAX_GRID, placeBid, rowOfImg, rowsOf } from "../core/blocks";
 import { t } from "../i18n";
 import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
-import { defaultAlign, imgFile, imgSrc } from "./render";
+import { defaultAlign, imgFile, imgSrc, isCaptionAlt } from "./render";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
 import { EditModal, quickRotate, savedNotice } from "./edit-modal";
 import { canEdit } from "./files";
@@ -674,6 +674,20 @@ export class WidgetHost {
     this.b.write(view, before, applyEdits(before, [edit]), undefined, { from: p.from, idx: sel?.from === p.from ? sel.idx : 0 });
   }
 
+  /** 题注写进单张图的替代文字，注释里的 cap 去掉（一步撤回） */
+  private setAltCaption(view: EditorView, p: BlockPos, alt: string): void {
+    const before = docLines(view);
+    const img = p.block.imgs[0];
+    const edit = p.block.meta.cap !== undefined ? editMeta(p.block, { cap: undefined }) : null;
+    const after = edit ? applyEdits(before, [edit]) : before.slice();
+    if (before[img.line] !== img.raw) return;
+    // 链接里写的对齐（Image Captions 的 |right）renderImg 不写，跟在替代文字后面留着
+    after[img.line] = renderImg({ ...img, alt: [alt, img.align].filter((x) => x).join("|") });
+    if (after.join("\n") === before.join("\n")) return;
+    const sel = view.state.field(this.b.selField);
+    this.b.write(view, before, after, undefined, { from: p.from, idx: sel?.from === p.from ? sel.idx : 0 });
+  }
+
   /** 复制这一块的引用链接；还没有块 id 就生成一个写进去（⌘Z 能撤回） */
   copyRef(view: EditorView, p: BlockPos, idx: number): string | null {
     const note = this.app.vault.getFileByPath(this.path(view));
@@ -1153,7 +1167,11 @@ export class WidgetHost {
       const row = fig.querySelector<HTMLElement>(`:scope > .ggi-imgs > .ggi-cell[data-i="${cell}"]`)?.parentElement;
       row?.after(input);
     }
-    const old = own ? caps[cell] : (p.block.meta.cap ?? "");
+    // 「把替代文字当题注」开着、单张图：题注就是链接里的替代文字（#11，兼容 Image Captions）。
+    // 框里先填它（注释里另存过一份时以注释为准，和显示的一样），保存时写回替代文字、注释里那份去掉，只留一份
+    const img0 = p.block.imgs[0];
+    const altMode = !own && n === 1 && isCaptionAlt();
+    const old = own ? caps[cell] : (p.block.meta.cap ?? (altMode ? img0.alt : ""));
     input.value = old;
     let done = false;
     const finish = (save: boolean): void => {
@@ -1163,10 +1181,12 @@ export class WidgetHost {
       input.remove();
       cap?.removeClass("is-hidden");
       if (save && v !== old.trim()) {
+        const alt = altMode ? altCaption(v) : null;
         if (own) {
           caps[cell] = v;
           this.setMeta(view, p, { caps: caps.some((c) => c.trim()) ? caps : undefined });
-        } else this.setMeta(view, p, { cap: v || undefined });
+        } else if (alt !== null) this.setAltCaption(view, p, alt);
+        else this.setMeta(view, p, { cap: v || undefined });
       }
       view.focus();
     };

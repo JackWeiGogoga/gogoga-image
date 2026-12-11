@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyEdits, belowWrap, editMeta, findBlocks, parseImgLine, parseMeta, retargetImg, setImgWidth, wrapEnd, writeMeta } from "../../src/core/blocks";
+import { altCaption, applyEdits, belowWrap, editMeta, findBlocks, parseImgLine, parseMeta, retargetImg, setImgWidth, wrapEnd, writeMeta } from "../../src/core/blocks";
 
 const L = (s: string) => s.split("\n");
 
@@ -187,4 +187,13 @@ test("点环绕图片下面：不该管的情况", () => {
   assert.equal(belowWrap(empty, findBlocks(empty)[0]), null, "旁边没有字");
   const plain = L('![[a.png|200]]\n<!-- gogoga-image: {"wrap":"left","n":1} -->\n旁边\n\n下面\n');
   assert.equal(wrapEnd(plain, findBlocks(plain)[0], true), 4, "tail 不影响普通的结束位置");
+});
+
+test("题注写进替代文字：括号、竖线换掉，像尺寸或对齐的不行（#11）", () => {
+  assert.equal(altCaption("  海边 [日落] "), "海边 日落");
+  assert.equal(altCaption("a|b"), "a/b");
+  assert.equal(altCaption("2024"), null);
+  assert.equal(altCaption("800x600"), null);
+  assert.equal(altCaption("Right"), null);
+  assert.equal(altCaption(""), "");
 });

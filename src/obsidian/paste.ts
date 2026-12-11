@@ -8,7 +8,7 @@ import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, req
 import type { EditorView } from "@codemirror/view";
 import { extOfMime, findSame, hasInput, pickName, renderFolder, renderName } from "../core/naming";
 import { askInput } from "./input-modal";
-import { joinPasted, pastedLines } from "../core/insert";
+import { joinPasted, listPasted, pastedLines } from "../core/insert";
 import type { ConvertOpts } from "../core/convert";
 import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
 import { t } from "../i18n";
@@ -204,6 +204,12 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile,
   const to = editor.getCursor("to");
   const before = editor.getLine(from.line).slice(0, from.ch);
   const after = editor.getLine(to.line).slice(to.ch);
+  // 光标在「- 」后面（这一项还没写字）：图片接在记号后面成列表图，不另起一行（#12）
+  const inList = listPasted(before, after, links, o.width?.() ?? 0);
+  if (inList !== null) {
+    editor.replaceSelection(inList);
+    return;
+  }
   const lines = pastedLines(links, { width: o.width?.() ?? 0, row: o.row?.() ?? false });
   const text = (before.trim() ? "\n" : "") + lines.join("\n") + (after.trim() ? "\n" : "");
   editor.replaceSelection(text);
