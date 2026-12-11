@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.18.0",
+  "date": "2026-12-11",
+  "zh": "### 新增\n- 更新提示：插件更新后，右下角提示一下更新到了哪个版本，带「查看更新内容」按钮，点了才打开，不打断手上的事；命令面板里的「查看更新内容」随时能看，设置里能关。",
+  "en": "### Added\n- What's new: after the plugin updates, a notice in the bottom right says which version it is now, with a button to see what changed. It won't interrupt you. Run \"Show what's new\" from the command palette at any time, or turn the notice off in settings."
+ },
+ {
   "version": "0.17.0",
   "date": "2026-12-11",
   "zh": "### 新增\n- 图片默认居中（B 站反馈）：在插件设置里打开「图片默认居中」，单独一行、没设过对齐的图片就会居中，编辑和阅读视图都生效，粘贴进来的图片直接居中。点过左对齐、右对齐的图片不变，列表和引用里的图片也不动。工具条、改大小的手柄、「从库里插入图片」和「统一图片大小和对齐」都会把居中当成默认。不用装 gogoga 主题；已经在用主题「图片居中」的，两个开关开一个就行。笔记内容不会改，关掉就恢复靠左。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-08",
   "zh": "### 新增\n- 环绕的图片旁边的字比图片短、笔记到这里就完了时，在实时预览里点图片下面的空白，会在图片下面新起一行、光标放过去，不用再一直回车（用户反馈）。环绕段数同时记成现有的段数，⌘Z 一步撤回。\n\n### 修复\n- 点图片旁边的空白处，有时图片像被选中、别的插件的文字格式条冒出来，光标在图片前面和下一行开头之间闪（用户反馈）。原因是按下后鼠标稍微一动（Windows 上按着不动也会）就被当成拖着选文字；现在挪过几像素才算拖选。",
   "en": "### Added\n- When the text beside a wrapped image is shorter than the image and the note ends there, clicking the empty space below the image in Live Preview starts a new line under it with the cursor there, instead of pressing Enter over and over (user feedback). The number of wrapped paragraphs is set to the current count; ⌘Z undoes it in one step.\n\n### Fixed\n- Clicking the empty space beside an image sometimes looked like it selected the image, brought up another plugin's text formatting bar, and made the cursor flicker between before the image and the start of the next line (user feedback). The slightest mouse movement after pressing (or none at all on Windows) was taken as dragging to select text; now it takes a few pixels."
- },
- {
-  "version": "0.10.2",
-  "date": "2026-12-08",
-  "zh": "### 修复\n- 用 Linter 排过版的环绕图片：在实时预览里点图片时，注释下面那个空行不会再冒出来，旁边的文字不再往下跳一行又跳回去（用户反馈）。用方向键把光标移到那一行时照常显示，可以在那里打字。",
-  "en": "### Fixed\n- Wrapped images formatted by Linter: clicking the image no longer brings back the blank line under its comment in Live Preview, so the text beside it stays put instead of jumping down a line and back. The line still shows when you move the cursor into it with the arrow keys, so you can type there."
  }
 ];
