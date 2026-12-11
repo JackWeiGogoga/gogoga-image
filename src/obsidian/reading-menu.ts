@@ -10,7 +10,7 @@
 
 import { type App, Menu, MarkdownView, Notice, TFile } from "obsidian";
 import { parseImgLine, retargetImg } from "../core/blocks";
-import { type Gallery, openImageViewer } from "../core/image-viewer";
+import { type Gallery, openImageViewer } from "../shared/image-viewer";
 import { t } from "../i18n";
 import { savedNotice } from "./edit-modal";
 import { editItems } from "./edit-items";

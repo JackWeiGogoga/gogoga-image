@@ -1,4 +1,6 @@
 import { type App, debounce, type Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
+import { initWhatsNew } from "./shared/whatsnew";
+import { WHATS_NEW } from "./whatsnew-data";
 import type { EditorView } from "@codemirror/view";
 import { t } from "./i18n";
 import { livePreviewImages, makeBlocksField, refreshEffect } from "./obsidian/live-preview";
@@ -58,6 +60,8 @@ interface Settings {
   /** 一次粘贴、拖入几张时排成并排（一行最多 4 张） */
   pasteRow: boolean;
   thumbs: boolean;
+  /** 更新后右下角提示「已更新到 x.y.z」（shared/whatsnew.ts） */
+  whatsNew: boolean;
   lastSeenVersion: string;
 }
 
@@ -84,6 +88,7 @@ const DEFAULTS: Settings = {
   pasteWidth: 0,
   pasteRow: true,
   thumbs: true,
+  whatsNew: true,
   lastSeenVersion: "",
 };
 
@@ -114,7 +119,25 @@ export default class GogogaImage extends Plugin {
   lastMd: MarkdownView | null = null;
 
   async onload(): Promise<void> {
-    this.settings = { ...DEFAULTS, ...((await this.loadData()) as Partial<Settings> | null) };
+    const saved = (await this.loadData()) as Partial<Settings> | null;
+    this.settings = { ...DEFAULTS, ...saved };
+    initWhatsNew(this, {
+      name: "gogoga Image",
+      icon: "image",
+      notes: WHATS_NEW,
+      changelogUrl: {
+        zh: "https://github.com/JackWeiGogoga/gogoga-image/blob/main/CHANGELOG.zh-CN.md",
+        en: "https://github.com/JackWeiGogoga/gogoga-image/blob/main/CHANGELOG.md",
+      },
+      enabled: () => this.settings.whatsNew,
+      lastSeen: () => this.settings.lastSeenVersion || undefined,
+      setLastSeen: async (v) => {
+        this.settings.lastSeenVersion = v;
+        await this.saveData(this.settings);
+      },
+      // 之前没存过设置 = 新装：只记版本不弹
+      fresh: saved == null,
+    });
     // 旧版设置：压缩只有 off / jpeg / webp、质量是三档
     this.settings.compress = legacyTarget(this.settings.compress);
     this.settings.quality = legacyQuality(this.settings.quality);
@@ -485,7 +508,7 @@ class ImageSettingTab extends PluginSettingTab {
     const el = this.containerEl;
     el.empty();
     const s = this.plugin.settings;
-    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "centerDefault" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow") =>
+    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "centerDefault" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow" | "whatsNew") =>
       new Setting(el)
         .setName(name)
         .setDesc(desc)
@@ -653,6 +676,7 @@ class ImageSettingTab extends PluginSettingTab {
       .setDesc(t.settingsLibraryDesc)
       .addButton((b) => b.setButtonText(t.libraryOpen).onClick(() => void this.plugin.openLibrary()));
     new Setting(el).setName(t.headOther).setHeading();
+    toggle(t.settingsWhatsNew, t.settingsWhatsNewDesc, "whatsNew");
     toggle(t.settingsConflict, t.settingsConflictDesc, "conflictCheck");
     const f = findConflicts(this.app, this.plugin.uploads());
     const box = el.createDiv({ cls: "ggi-conflict-setting" });

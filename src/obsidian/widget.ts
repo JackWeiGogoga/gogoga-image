@@ -7,7 +7,7 @@ import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type App, editorInfoField, FuzzySuggestModal, Menu, Notice, setIcon, setTooltip, type TFile } from "obsidian";
 import { type Align, editMeta, applyEdits, findBlocks, toExpanded, type Img, parseImgLine, renderImg, retargetImg, setImgWidth, type Wrap } from "../core/blocks";
-import { type Gallery, openImageViewer } from "../core/image-viewer";
+import { type Gallery, openImageViewer } from "../shared/image-viewer";
 import { arrange, joinRow, MAX_ROW, mergeNext, mergeNextIsRow, moveTo, newRow, nextMergeable, removeImg, type Side, splitOut, type Where } from "../core/ops";
 import { blockId, MAX_GRID, placeBid, rowOfImg, rowsOf } from "../core/blocks";
 import { t } from "../i18n";

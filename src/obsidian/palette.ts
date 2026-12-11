@@ -1,30 +1,12 @@
 /**
- * 标注的自定义颜色色板：样子、色块网格照 gogoga Mind Map 的色板（color-palette.ts）——
- * 色块网格（每列一种色相，由浅到深，最后两列灰度）、最近使用、底部预览 + 色值 + 「自定义…」（系统取色器）。
- * 按下色板里的东西不让文字框失焦（pointerdown / mousedown 都 preventDefault）。
+ * 标注的自定义颜色色板：用和 gogoga Mind Map、Table 同一份色板（src/shared/color-palette.ts，源头在脑图仓库），
+ * 只要色块网格、最近使用、底部预览 + 色值 + 「自定义…」；没有「常用」「无颜色」和透明度。
+ * 这里只管放在哪、点外面关掉。
  */
+import { createPalette, pushRecent as push } from "../shared/color-palette";
 
-/** 和脑图色板同一份颜色 */
-export const PALETTE_GRID: readonly (readonly string[])[] = [
-  ["#fde2e2", "#f9b4b4", "#f07070", "#e03e3e", "#b42b2b", "#7a1d1d"],
-  ["#ffe8cc", "#ffc78a", "#ff9f43", "#f08c00", "#c06a00", "#7f4700"],
-  ["#fff3bf", "#ffe066", "#ffd43b", "#fab005", "#c99400", "#806000"],
-  ["#d3f9d8", "#8ce99a", "#51cf66", "#27ae60", "#1e7d45", "#12502c"],
-  ["#c3fae8", "#63e6be", "#20c997", "#0ca678", "#087f5b", "#054c37"],
-  ["#d0ebff", "#74c0fc", "#339af0", "#2f80ed", "#1864ab", "#0b3d6e"],
-  ["#e5dbff", "#b197fc", "#845ef7", "#7048e8", "#5235b5", "#33206f"],
-  ["#ffdeeb", "#faa2c1", "#f06595", "#d6336c", "#a61e4d", "#6b1132"],
-  ["#f1f3f5", "#ced4da", "#adb5bd", "#868e96", "#495057", "#212529"],
-  ["#ffffff", "#e9ecef", "#9aa0a6", "#5f6368", "#3c4043", "#000000"],
-];
-
-export const RECENT_MAX = 8;
-
-/** 记一个最近用过的颜色：放到最前，去重，最多 RECENT_MAX 个 */
-export function pushRecent(list: readonly string[], color: string): string[] {
-  const c = color.toLowerCase();
-  return [c, ...list.filter((x) => x.toLowerCase() !== c)].slice(0, RECENT_MAX);
-}
+/** 记一个最近用过的颜色：放到最前，去重（统一存小写） */
+export const pushRecent = (list: readonly string[], color: string): string[] => push(list, color.toLowerCase());
 
 export interface PaletteOpts {
   current: string;
@@ -38,53 +20,19 @@ export interface PaletteOpts {
 /** 在 anchor 下面打开色板（挂在 host 里）；返回关掉它的函数 */
 export function openPalette(host: HTMLElement, anchor: HTMLElement, o: PaletteOpts): { el: HTMLElement; close: () => void } {
   const doc = host.ownerDocument;
-  const root = host.createDiv({ cls: "ggi-palette" });
-  root.addEventListener("pointerdown", (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
+  const root = createPalette(doc, {
+    ns: "ggi",
+    current: o.current,
+    text: { common: "", recent: o.text.recent, alpha: "", custom: o.text.custom },
+    common: [],
+    recent: o.recent,
+    alpha: false,
+    defaultAlpha: 100,
+    paint: (el, c) => el.setCssStyles({ background: c }),
+    label: (c) => c,
+    onPick: (c) => c && o.onPick(c),
   });
-  root.addEventListener("mousedown", (ev) => ev.preventDefault());
-  const preview = createSpan({ cls: "ggi-palette-preview" });
-  const hex = createSpan({ cls: "ggi-palette-hex" });
-  const show = (c: string): void => {
-    preview.style.background = c;
-    hex.setText(c);
-  };
-  const swatch = (parent: HTMLElement, c: string): void => {
-    const b = parent.createEl("button", { cls: "ggi-palette-swatch", attr: { type: "button", "aria-label": c, "data-color": c } });
-    b.style.background = c;
-    if (c.toLowerCase() === o.current.toLowerCase()) b.addClass("is-current");
-    b.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      o.onPick(c);
-    });
-    b.addEventListener("pointerenter", () => show(c));
-  };
-  const grid = root.createDiv({ cls: "ggi-palette-grid" });
-  for (let r = 0; r < PALETTE_GRID[0].length; r++) for (const col of PALETTE_GRID) swatch(grid, col[r]);
-  if (o.recent.length) {
-    root.createDiv({ cls: "ggi-palette-title", text: o.text.recent });
-    const row = root.createDiv({ cls: "ggi-palette-row" });
-    for (const c of o.recent) swatch(row, c);
-  }
-  const foot = root.createDiv({ cls: "ggi-palette-foot" });
-  const cur = foot.createSpan({ cls: "ggi-palette-current" });
-  cur.append(preview, hex);
-  const custom = foot.createEl("button", { cls: "ggi-palette-custom", text: o.text.custom, attr: { type: "button" } });
-  custom.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    // 系统取色器的输入框挂在 body 上（色板关了它还得在）
-    const input = doc.body.createEl("input", { cls: "ggi-palette-native", attr: { type: "color" } });
-    input.value = /^#[0-9a-f]{6}$/i.test(o.current) ? o.current : "#e5373b";
-    const done = (): void => input.remove();
-    input.addEventListener("change", () => {
-      o.onPick(input.value);
-      done();
-    });
-    input.addEventListener("blur", () => window.setTimeout(done, 1000));
-    input.click();
-  });
-  show(o.current);
+  host.append(root);
   // 放在按钮下面，不超出 host 右边
   const hr = host.getBoundingClientRect();
   const ar = anchor.getBoundingClientRect();

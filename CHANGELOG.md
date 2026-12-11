@@ -4,6 +4,9 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- What's new: after the plugin updates, a notice in the bottom right says which version it is now, with a button to see what changed. It won't interrupt you. Run "Show what's new" from the command palette at any time, or turn the notice off in settings.
+
 ## [0.17.0] - 2026-12-11
 
 ### Added

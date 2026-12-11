@@ -3,7 +3,7 @@
  * 这两处原来点了没反应，所以用单击；手机上点一下就行。预览框里编辑模式的笔记（.cm-editor）不管，那里点击是放光标、选图
  */
 
-import { openImageViewer } from "../core/image-viewer";
+import { openImageViewer } from "../shared/image-viewer";
 import { t } from "../i18n";
 
 const IMAGE_TAB = '.workspace-leaf-content[data-type="image"]';

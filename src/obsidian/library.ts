@@ -7,7 +7,7 @@
 
 import { debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import type { ConvertOpts } from "../core/convert";
-import { openImageViewer } from "../core/image-viewer";
+import { openImageViewer } from "../shared/image-viewer";
 import { renderName, sanitize } from "../core/naming";
 import { t } from "../i18n";
 import { BatchModal } from "./batch";
