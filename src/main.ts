@@ -33,6 +33,8 @@ interface Settings {
   captionAlt: boolean;
   /** 题注用斜体 */
   captionItalic: boolean;
+  /** 没设对齐的图片默认居中（不装 gogoga 主题也能用；主题的「图片居中」开着也算） */
+  centerDefault: boolean;
   paste: boolean;
   template: string;
   conflictCheck: boolean;
@@ -64,6 +66,7 @@ const DEFAULTS: Settings = {
   reading: true,
   captionAlt: false,
   captionItalic: false,
+  centerDefault: false,
   paste: true,
   template: DEFAULT_TEMPLATE,
   conflictCheck: true,
@@ -296,7 +299,7 @@ export default class GogogaImage extends Plugin {
   }
 
   onunload(): void {
-    for (const d of this.docs()) d.body.removeClass("ggi-cap-italic");
+    for (const d of this.docs()) d.body.removeClass("ggi-cap-italic", "ggi-center-default");
     this.conflictNotice?.hide();
     stopThumbs();
     stopBackups();
@@ -405,7 +408,10 @@ export default class GogogaImage extends Plugin {
   /** 题注样式挂在 body 上（每个窗口各一份） */
   private applyCaptionStyle(doc?: Document): void {
     const docs = doc ? [doc] : this.docs();
-    for (const d of docs) d.body.toggleClass("ggi-cap-italic", this.settings.captionItalic);
+    for (const d of docs) {
+      d.body.toggleClass("ggi-cap-italic", this.settings.captionItalic);
+      d.body.toggleClass("ggi-center-default", this.settings.centerDefault);
+    }
   }
 
   private docs(): Document[] {
@@ -479,7 +485,7 @@ class ImageSettingTab extends PluginSettingTab {
     const el = this.containerEl;
     el.empty();
     const s = this.plugin.settings;
-    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow") =>
+    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "centerDefault" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow") =>
       new Setting(el)
         .setName(name)
         .setDesc(desc)
@@ -493,6 +499,7 @@ class ImageSettingTab extends PluginSettingTab {
     toggle(t.settingsLive, t.settingsLiveDesc, "live");
     toggle(t.settingsReading, t.settingsReadingDesc, "reading");
     toggle(t.settingsCaptionAlt, t.settingsCaptionAltDesc, "captionAlt");
+    toggle(t.settingsCenterDefault, t.settingsCenterDefaultDesc, "centerDefault");
     toggle(t.settingsCaptionItalic, t.settingsCaptionItalicDesc, "captionItalic");
 
     new Setting(el).setName(t.headPaste).setHeading();

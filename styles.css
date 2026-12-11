@@ -395,3 +395,11 @@
 /* 统一图片尺寸和对齐（#6） */
 .ggi-uniform .ggi-uniform-value { width: 96px; }
 .ggi-uniform .ggi-uniform-summary { margin-top: 4px; }
+
+/* 设置「图片默认居中」：和 gogoga 主题的「图片居中」一样。没设对齐的块（.ggi-a-auto）居中；
+   --ggi-default-align 告诉工具条、手柄、插入窗口「默认」现在是居中；插件没接管的单独一行的图也居中 */
+body.ggi-center-default { --ggi-default-align: center; }
+body.ggi-center-default .ggi-a-auto > .ggi-figure { margin-inline: auto; }
+body.ggi-center-default .ggi-a-auto .ggi-toolbar:not(.is-at-cell) { left: 50%; right: auto; transform: translateX(-50%); }
+body.ggi-center-default .markdown-source-view.mod-cm6 .cm-content > .cm-line:not(.HyperMD-list-line, .HyperMD-quote) > .image-embed,
+body.ggi-center-default .markdown-rendered .el-p > p > .image-embed { display: flex; width: fit-content; margin-inline: auto; }
