@@ -4,6 +4,16 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-11
+
+### Improved
+- Removing every annotation restores the original (#10): delete all annotations in the annotation window and save, and the note links back to the original image while the annotated copy goes to the trash — no more identical leftover copy.
+- One caption instead of two (#11): with "Use alt text as caption" on, the Caption button now edits the text in the link itself (`![[pic.png|this]]`) instead of storing a separate caption, so the two can no longer disagree.
+
+### Fixed
+- Pasting an image right after a list marker ("- ") put the image on the next line and left the item empty (#12). The image now goes on that list item; when pasting several, each of the others gets its own item (numbered lists keep counting).
+
+
 ## [0.20.0] - 2026-12-11
 
 ### Added
@@ -245,7 +255,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.20.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.0...HEAD
+[0.21.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.19.0...0.20.0
 [0.19.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.18.0...0.19.0
 [0.18.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.17.0...0.18.0

@@ -4,6 +4,16 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-11
+
+### 改进
+- 标注全删了就改回原图（#10）：在标注窗口里把标注都删掉再保存，笔记里的链接改回原图，带标注的那份副本移进回收站，不再留一张和原图一样的副本。
+- 题注和链接里的文字合成一份（#11）：开着「用链接里的文字当题注」时，点图片上的「题注」改的就是链接里的那段文字（`![[图.png|这段]]`），不再另存一份题注，两边不会各写各的。
+
+### 修复
+- 在列表的「- 」后面粘贴图片，图片会另起一行、列表项空着（#12）。现在图片直接接在记号后面，成为这一项的列表图；一次粘几张时，其余各起一项（有序列表序号接着编）。
+
+
 ## [0.20.0] - 2026-12-11
 
 ### 新增
@@ -245,7 +255,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.20.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.0...HEAD
+[0.21.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.19.0...0.20.0
 [0.19.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.18.0...0.19.0
 [0.18.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.17.0...0.18.0

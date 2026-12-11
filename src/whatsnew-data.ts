@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.21.0",
+  "date": "2026-12-11",
+  "zh": "### 改进\n- 标注全删了就改回原图（#10）：在标注窗口里把标注都删掉再保存，笔记里的链接改回原图，带标注的那份副本移进回收站，不再留一张和原图一样的副本。\n- 题注和链接里的文字合成一份（#11）：开着「用链接里的文字当题注」时，点图片上的「题注」改的就是链接里的那段文字（`![[图.png|这段]]`），不再另存一份题注，两边不会各写各的。\n\n### 修复\n- 在列表的「- 」后面粘贴图片，图片会另起一行、列表项空着（#12）。现在图片直接接在记号后面，成为这一项的列表图；一次粘几张时，其余各起一项（有序列表序号接着编）。",
+  "en": "### Improved\n- Removing every annotation restores the original (#10): delete all annotations in the annotation window and save, and the note links back to the original image while the annotated copy goes to the trash — no more identical leftover copy.\n- One caption instead of two (#11): with \"Use alt text as caption\" on, the Caption button now edits the text in the link itself (`![[pic.png|this]]`) instead of storing a separate caption, so the two can no longer disagree.\n\n### Fixed\n- Pasting an image right after a list marker (\"- \") put the image on the next line and left the item empty (#12). The image now goes on that list item; when pasting several, each of the others gets its own item (numbered lists keep counting)."
+ },
+ {
   "version": "0.20.0",
   "date": "2026-12-11",
   "zh": "### 新增\n- 压缩后提示省了多少（#8）：粘贴、拖入的图片转了格式或缩小后，右上角提示前后大小，比如「图片已压缩：1.2 MB → 180 KB（省 85%）」，几秒后自动消失。一次几张合成一条；没压缩、没变小时不提示。设置里的「压缩后提示省了多少」可以关，默认开。\n- 文件名里填一段自己的文字（#9）：文件名模板里写 `{输入}`（英文 `{prompt}`），粘贴、拖入后先弹框让你填，框里能看到会起成的文件名，例如 `{YYYY-MM-DD HH_mm }{输入}` 存成「2026-12-11 15_30 海边日落.png」。一次几张只问一次；按 Esc、点「跳过」或者不填，这一段连同多出来的分隔符一起去掉。\n\n### 修复\n- 日期格式写在花括号里的空格被吃掉：`{YYYY-MM-DD HH_mm }` 结尾的空格现在会保留。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-09",
   "zh": "### 新增\n- 统一图片尺寸和对齐（[#6](https://github.com/JackWeiGogoga/gogoga-image/issues/6)）：命令「统一图片尺寸和对齐」、笔记右键菜单「统一本篇图片尺寸和对齐」，选中一段文字后编辑器右键「统一选中图片的尺寸和对齐」只改选中的几行。可以等宽、等高（按每张图的原比例算出宽度，不会拉变形），也可以统一成左对齐、居中、右对齐；窗口里先显示会改动几张。并排、拼图里的图本来就等高铺满，只改对齐；文字环绕的图、列表里的图不改对齐。⌘Z 一步撤回。",
   "en": "### Added\n- Make image sizes and alignment uniform ([#6](https://github.com/JackWeiGogoga/gogoga-image/issues/6)): the command \"Make image sizes and alignment uniform\", **Make image sizes and alignment uniform in this note** in a note's menu, and, with text selected, **Make selected images uniform in size and alignment** in the editor's right-click menu (only the selected lines change). Give every image the same width or the same height (the width is worked out from each image's own proportions, so nothing is stretched), and/or the same alignment: left, center or right. The window shows how many images will change first. Side-by-side rows and grids already share a height and fill the row, so only their alignment changes; wrapped images and images in lists keep their alignment. One Cmd/Ctrl+Z undoes it all."
- },
- {
-  "version": "0.12.0",
-  "date": "2026-12-08",
-  "zh": "### 新增\n- 图片链接的悬停预览里、点图片链接打开的单独图片标签页里，点一下图片就打开大图查看器，能缩放、拖动（[#5](https://github.com/JackWeiGogoga/gogoga-image/issues/5)）。手机上点图片链接看图时也能放大了。\n\n### 改进\n- 文件名模板用了 `{md5}` 时，内容完全相同的图片只存一份（[#4](https://github.com/JackWeiGogoga/gogoga-image/issues/4)）：再粘贴、拖入同一张图，直接用已有那张，不再存成「xxx-2」。\n- 批量处理里按 `{md5}` 模板改名时，如果发现和同文件夹里已有的图片内容完全一样（比如以前粘出来的「xxx-2」），这几张不改名，完成后问你要不要合并：合并后笔记和白板里的链接改指向留下的那张，重复的移进回收站。",
-  "en": "### Added\n- Click an image in a link's hover preview, or in an image opened in its own tab, to open it in the image viewer with zoom and pan ([#5](https://github.com/JackWeiGogoga/gogoga-image/issues/5)). On phones, images opened from a link can now be zoomed too.\n\n### Changed\n- With `{md5}` in the file name template, identical images are stored once ([#4](https://github.com/JackWeiGogoga/gogoga-image/issues/4)): pasting or dropping the same image again reuses the existing file instead of saving \"xxx-2\".\n- When batch renaming with an `{md5}` template, images identical to one already in the same folder (such as old \"xxx-2\" copies) are left as they are, and afterwards you're asked whether to merge them: links in notes and canvases are pointed at the kept image and the duplicates go to the trash."
  }
 ];
