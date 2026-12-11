@@ -6,6 +6,7 @@
  * {日期:YYYYMMDDHHmmssSS} 按 moment 的写法自定义日期时间格式；从别的插件搬来的 {YYYYMMDDHHmmss} 这种
  * 整个都是日期记号的也认（微信群反馈）。见 formatDate。
  * {序号} 两位起，从 01 开始找没被占用的；模板里没有 {序号} 时重名在后面加 -2、-3。
+ * {输入}（{prompt} {input}）粘贴时弹框让人填一段文字（#9）；没填时这个变量连同它前后多出来的一个分隔符一起去掉。
  */
 
 export const DEFAULT_TEMPLATE = "{笔记名}-{日期}-{序号}";
@@ -17,6 +18,25 @@ export interface NameVars {
   orig: string;
   /** 用到 {md5:n} 时才需要 */
   bytes?: Uint8Array;
+  /** {输入}：粘贴时填的文字；没填是空 */
+  input?: string;
+}
+
+/** {输入} 连同它两边的分隔符（空格 - _ .）：没填时整段换掉，两边都有分隔符就留一个 */
+const INPUT_SPAN = /([\s\-_.]*)\{(?:输入|prompt|input)(?::\d+)?\}([\s\-_.]*)/giu;
+
+/** 模板里有没有 {输入}：有就粘贴时弹框问 */
+export function hasInput(tpl: string): boolean {
+  return /\{(?:输入|prompt|input)(?::\d+)?\}/i.test(tpl);
+}
+
+/** 没填 {输入} 时把它从模板里拿掉：「{日期} {输入}」→「{日期}」，「{日期}-{输入}-{序号}」→「{日期}-{序号}」 */
+function dropEmptyInput(tpl: string, input: string | undefined): string {
+  if (input?.trim()) return tpl;
+  return tpl.replace(INPUT_SPAN, (_all, l: string, r: string, off: number, whole: string) => {
+    const atEdge = off === 0 || off + _all.length === whole.length;
+    return l && r && !atEdge ? l : "";
+  });
 }
 
 const pad = (n: number, w = 2): string => String(n).padStart(w, "0");
@@ -45,7 +65,7 @@ export function hasSeq(tpl: string): boolean {
 export function renderName(tpl: string, v: NameVars, seq: number): string {
   const d = v.date;
   let hash: string | null = null;
-  const out = (tpl.trim() || DEFAULT_TEMPLATE).replace(VAR, (all, key: string, arg?: string) => {
+  const out = dropEmptyInput(tpl.trim() || DEFAULT_TEMPLATE, v.input).replace(VAR, (all, key: string, arg?: string) => {
     const fmt = dateFormatOf(key, arg);
     if (fmt !== null) return formatDate(fmt, d);
     if (arg !== undefined && !/^\d+$/.test(arg)) return all;
@@ -74,6 +94,10 @@ export function renderName(tpl: string, v: NameVars, seq: number): string {
         const n = arg ? Math.max(1, Math.min(32, Number(arg))) : 32;
         return hash.slice(0, n);
       }
+      case "输入":
+      case "prompt":
+      case "input":
+        return clip((v.input ?? "").trim(), arg);
       default:
         return all;
     }
@@ -127,8 +151,15 @@ export function pickName(tpl: string, v: NameVars, exists: (base: string) => boo
 export function matchesTemplate(tpl: string, base: string, note: string): boolean {
   const src = tpl.trim() || DEFAULT_TEMPLATE;
   const frags: string[] = [];
+  // {输入} 可能填了也可能没填：连同两边的分隔符整段当一个可有可无的片段
+  const withInput = src.replace(INPUT_SPAN, (all, l: string, r: string, off: number, whole: string) => {
+    const atEdge = off === 0 || off + all.length === whole.length;
+    const lit = (x: string) => escapeRe(x);
+    frags.push(`(?:${lit(l)}.+?${lit(r)}|${l && r && !atEdge ? lit(l) : ""})`);
+    return `\uE000${frags.length - 1}\uE000`;
+  });
   // 先把变量换成占位符，和 renderName 一样整体清洗一遍，再换成正则片段
-  const marked = src.replace(VAR, (all, key: string, arg?: string) => {
+  const marked = withInput.replace(VAR, (all, key: string, arg?: string) => {
     let f: string | null;
     const fmt = dateFormatOf(key, arg);
     if (fmt !== null) {
@@ -193,7 +224,8 @@ const BARE_DATE = /^(?:\[[^\]]*\]|YYYY|YY|MM|M|DD|D|HH|H|hh|h|mm|m|ss|s|SSS|SS|S
 export function dateFormatOf(key: string, arg?: string): string | null {
   const k = key.trim();
   if (arg !== undefined && (k === "日期" || k.toLowerCase() === "date") && !/^\d+$/.test(arg)) return arg;
-  if (arg === undefined && BARE_DATE.test(k) && /YY|MM|DD|HH|hh|mm|ss/.test(k.replace(/\[[^\]]*\]/g, ""))) return k;
+  // 花括号里的空格也算格式的一部分（#9：{YYYY-MM-DD HH_mm }{prompt} 想要日期和输入之间隔一个空格）
+  if (arg === undefined && BARE_DATE.test(key) && /YY|MM|DD|HH|hh|mm|ss/.test(k.replace(/\[[^\]]*\]/g, ""))) return key;
   return null;
 }
 

@@ -59,6 +59,8 @@ interface Settings {
   pasteWidth: number;
   /** 一次粘贴、拖入几张时排成并排（一行最多 4 张） */
   pasteRow: boolean;
+  /** 粘贴、拖入后压缩了的话提示省了多少（#8） */
+  pasteNotice: boolean;
   thumbs: boolean;
   /** 更新后右下角提示「已更新到 x.y.z」（shared/whatsnew.ts） */
   whatsNew: boolean;
@@ -87,6 +89,7 @@ const DEFAULTS: Settings = {
   folder: "",
   pasteWidth: 0,
   pasteRow: true,
+  pasteNotice: true,
   thumbs: true,
   whatsNew: true,
   lastSeenVersion: "",
@@ -174,6 +177,7 @@ export default class GogogaImage extends Plugin {
       folder: () => this.settings.folder,
       width: () => this.settings.pasteWidth,
       row: () => this.settings.pasteRow,
+      notice: () => this.settings.pasteNotice,
     };
     this.pasteOpts = po;
     // 单张网络图片下载到库里（编辑 / 阅读模式右键「下载到本地」）：和整篇转存同一套命名、格式、保存位置
@@ -508,7 +512,7 @@ class ImageSettingTab extends PluginSettingTab {
     const el = this.containerEl;
     el.empty();
     const s = this.plugin.settings;
-    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "centerDefault" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow" | "whatsNew") =>
+    const toggle = (name: string, desc: string, key: "live" | "reading" | "captionAlt" | "captionItalic" | "centerDefault" | "paste" | "conflictCheck" | "localize" | "thumbs" | "pasteRow" | "pasteNotice" | "whatsNew") =>
       new Setting(el)
         .setName(name)
         .setDesc(desc)
@@ -645,6 +649,7 @@ class ImageSettingTab extends PluginSettingTab {
         });
       });
     px.settingEl.toggle(s.limitMode !== "off");
+    toggle(t.settingsPasteNotice, t.settingsPasteNoticeDesc, "pasteNotice");
     new Setting(el).addButton((b) => b.setButtonText(t.batchOpen).onClick(() => this.plugin.openBatch()));
 
     new Setting(el).setName(t.headTidy).setHeading();

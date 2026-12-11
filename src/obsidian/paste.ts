@@ -6,13 +6,15 @@
 
 import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { extOfMime, findSame, pickName, renderFolder } from "../core/naming";
+import { extOfMime, findSame, hasInput, pickName, renderFolder, renderName } from "../core/naming";
+import { askInput } from "./input-modal";
 import { joinPasted, pastedLines } from "../core/insert";
 import type { ConvertOpts } from "../core/convert";
 import { decodeDataUrl, findRemote, localAlias, nameFromUrl, type RemoteImg, sniffExt } from "../core/remote";
 import { t } from "../i18n";
 import { convert } from "./convert";
 import { ensureFolder, folderOf, sameBytes, toBuffer } from "./files";
+import { fmtSize } from "./cleanup";
 import { recordOrigin } from "./origins";
 
 const IMG_NAME = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif|tiff?)$/i;
@@ -30,6 +32,26 @@ export interface PasteOpts {
   width?: () => number;
   /** 一次几张时并排 */
   row?: () => boolean;
+  /** 粘贴、拖入后压缩了的话提示省了多少（#8） */
+  notice?: () => boolean;
+}
+
+/** 一次粘贴里压缩前后的总大小：只算真的转了格式、缩小了的 */
+export interface Shrunk {
+  n: number;
+  before: number;
+  after: number;
+}
+
+export function newShrunk(): Shrunk {
+  return { n: 0, before: 0, after: 0 };
+}
+
+/** 压缩过就提示一次「1.2 MB → 180 KB（省 85%）」，几张合在一起；没压缩、没变小、设置关了都不提示 */
+export function shrunkNotice(o: PasteOpts, s: Shrunk): void {
+  if (!(o.notice?.() ?? true) || s.n === 0 || s.after >= s.before) return;
+  const pct = Math.round((1 - s.after / s.before) * 100);
+  new Notice(t.pasteShrunk(s.n, fmtSize(s.before), fmtSize(s.after), pct), 4000);
 }
 
 function extOf(f: File): string | null {
@@ -47,14 +69,26 @@ export async function saveFolder(o: PasteOpts, note: TFile, date: Date, ext: str
   return folderOf(await o.app.fileManager.getAvailablePathForAttachment(`image.${ext}`, note.path));
 }
 
+/** 模板里有 {输入} 就弹框问一次（一次几张也只问一次），没有返回 undefined */
+export async function inputFor(o: PasteOpts, note: TFile, date: Date, orig: string, count: number): Promise<string | undefined> {
+  const tpl = o.template();
+  if (!hasInput(tpl)) return undefined;
+  return askInput(o.app, count, (input) => renderName(tpl, { note: note.basename, date, orig: orig || "image", input }, 1));
+}
+
 /** 存一张图：转格式、缩小（按设置）、按模板命名、放进保存文件夹 */
-export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile, date: Date): Promise<TFile> {
+export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile, date: Date, shrunk?: Shrunk, input?: string): Promise<TFile> {
   const { app } = o;
-  const { bytes, ext } = await convert(raw, rawExt, o.convert());
+  const { bytes, ext, changed } = await convert(raw, rawExt, o.convert());
+  if (shrunk && changed && bytes.byteLength < raw.byteLength) {
+    shrunk.n++;
+    shrunk.before += raw.byteLength;
+    shrunk.after += bytes.byteLength;
+  }
   const folder = await saveFolder(o, note, date, ext);
   await ensureFolder(app, folder);
   const at = (b: string) => (folder ? `${folder}/${b}.${ext}` : `${b}.${ext}`);
-  const vars = { note: note.basename, date, orig: orig || "image", bytes };
+  const vars = { note: note.basename, date, orig: orig || "image", bytes, input };
   // 名字里有 {md5}、同名的那张内容也一样：直接用它，不再存一份带 -2 的（#4）
   const fileAt = (b: string) => {
     const f = app.vault.getAbstractFileByPath(at(b));
@@ -82,7 +116,13 @@ export async function savePastedFile(o: PasteOpts, file: File, sourcePath: strin
   const note = o.app.vault.getAbstractFileByPath(sourcePath);
   if (!ext || !(note instanceof TFile)) return null;
   try {
-    return await saveImage(o, new Uint8Array(await file.arrayBuffer()), ext, file.name.replace(/\.[^.]+$/, ""), note, new Date());
+    const shrunk = newShrunk();
+    const date = new Date();
+    const orig = file.name.replace(/\.[^.]+$/, "");
+    const input = await inputFor(o, note, date, orig, 1);
+    const saved = await saveImage(o, new Uint8Array(await file.arrayBuffer()), ext, orig, note, date, shrunk, input);
+    shrunkNotice(o, shrunk);
+    return saved;
   } catch (err) {
     console.error("[gogoga-image] paste failed", err);
     return null;
@@ -122,9 +162,11 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile,
   const { app } = o;
   const links: string[] = [];
   const date = new Date();
+  const shrunk = newShrunk();
+  const input = await inputFor(o, note, date, files[0].name.replace(/\.[^.]+$/, ""), files.length);
   for (const f of files) {
     try {
-      const file = await saveImage(o, new Uint8Array(await f.arrayBuffer()), extOf(f)!, f.name.replace(/\.[^.]+$/, ""), note, date);
+      const file = await saveImage(o, new Uint8Array(await f.arrayBuffer()), extOf(f)!, f.name.replace(/\.[^.]+$/, ""), note, date, shrunk, input);
       links.push("!" + app.fileManager.generateMarkdownLink(file, note.path));
     } catch (err) {
       console.error("[gogoga-image] paste failed", err);
@@ -132,6 +174,7 @@ async function saveAll(o: PasteOpts, files: File[], editor: Editor, note: TFile,
     }
   }
   if (links.length === 0) return;
+  shrunkNotice(o, shrunk);
   // 光标在表格里（实时预览的表格格子、源码里的表格行）：就地插在光标处，不换行、不加宽度（换行会把表格行拆断，
   // 宽度的 | 会被当成分隔列；B 站 ZeroZenHeroBiLi：裁切的图粘到表格里）
   const tbl = inTable(editor);
@@ -327,7 +370,12 @@ export function hookAttachCommand(o: PasteOpts): () => void {
     if (Date.now() < until && o.enabled() && note && note.extension === "md" && m) {
       const raw = m[1].toLowerCase().replace("jpeg", "jpg").replace("tiff", "tif").replace("heif", "heic");
       try {
-        return await saveImage(o, new Uint8Array(data), raw, name, note, new Date());
+        const shrunk = newShrunk();
+        const date = new Date();
+        const input = await inputFor(o, note, date, name, 1);
+        const saved = await saveImage(o, new Uint8Array(data), raw, name, note, date, shrunk, input);
+        shrunkNotice(o, shrunk);
+        return saved;
       } catch (err) {
         console.error("[gogoga-image] attach failed", err);
         new Notice(t.pasteFailed + String((err as Error)?.message ?? err));

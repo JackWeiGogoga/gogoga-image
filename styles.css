@@ -431,3 +431,18 @@ body.ggi-center-default .markdown-rendered .el-p > p > .image-embed { display: f
 .gg-update-notice-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .gg-update-notice-actions button { font-size: var(--font-ui-small); }
 /* ---- end shared whatsnew.css（源头在 gogoga-mindmap/src/whatsnew.css，别在这里改，跑 sync-shared.mjs） ---- */
+
+/* 文件名里的 {输入}：粘贴时弹的输入框（#9） */
+.ggi-input-modal .ggi-input-field {
+  width: 100%;
+}
+.ggi-input-modal .ggi-input-preview {
+  margin-top: var(--size-4-2, 8px);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  word-break: break-all;
+}
+.ggi-input-modal .setting-item {
+  border-top: none;
+  padding-bottom: 0;
+}

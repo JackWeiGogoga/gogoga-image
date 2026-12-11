@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { md5, pickName, renderName, sanitize } from "../../src/core/naming";
+import { hasInput, md5, pickName, renderName, sanitize } from "../../src/core/naming";
 import { matchesTemplate, renderFolder } from "../../src/core/naming";
 
 const D = new Date(2026, 11, 3, 9, 5, 7);
@@ -137,4 +137,28 @@ test("日期自定义格式：{日期:格式}、{date:格式}、整个就是格�
   // 保存文件夹模板里也能用
   assert.equal(renderFolder("assets/{日期:YYYY-MM}/{DD}", { note: "n", noteFolder: "", date: t }), "assets/2026-12/03");
   assert.equal(renderFolder("assets/{YYYY}/{MM}", { note: "n", noteFolder: "", date: t }), "assets/2026/12");
+});
+
+test("{输入}：填了就放进去，没填连同多出来的分隔符去掉（#9）", () => {
+  const v = (input?: string) => ({ note: "n", date: D, orig: "image", input });
+  assert.equal(renderName("{YYYY-MM-DD HH_mm }{prompt}", v("海边日落"), 1), "2026-12-03 09_05 海边日落");
+  assert.equal(renderName("{YYYY-MM-DD HH_mm }{prompt}", v(""), 1), "2026-12-03 09_05");
+  assert.equal(renderName("{日期}-{输入}-{序号}", v("a"), 2), "20261203-a-02");
+  assert.equal(renderName("{日期}-{输入}-{序号}", v(""), 2), "20261203-02");
+  assert.equal(renderName("{输入}-{日期}", v(undefined), 1), "20261203");
+  assert.equal(renderName("{日期} {input}", v("  x y  "), 1), "20261203 x y");
+  assert.equal(renderName("{输入:3}", v("一二三四五"), 1), "一二三");
+  assert.equal(renderName("{输入}", v("a/b"), 1), "a-b");
+  assert.equal(renderName("{输入}", v(""), 1), "image");
+  assert.equal(hasInput("{日期}{prompt}"), true);
+  assert.equal(hasInput("{输入:10}"), true);
+  assert.equal(hasInput("{笔记名}-{日期}"), false);
+});
+
+test("{输入}：批量改名认名字时填没填都算符合", () => {
+  assert.equal(matchesTemplate("{日期}-{输入}-{序号}", "20261203-海边-02", "n"), true);
+  assert.equal(matchesTemplate("{日期}-{输入}-{序号}", "20261203-02", "n"), true);
+  assert.equal(matchesTemplate("{日期} {prompt}", "20261203", "n"), true);
+  assert.equal(matchesTemplate("{日期} {prompt}", "20261203 日落", "n"), true);
+  assert.equal(matchesTemplate("{日期}-{输入}-{序号}", "image", "n"), false);
 });
