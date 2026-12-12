@@ -4,6 +4,9 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- "Invert colors (black background to white)" in the image menu: black backgrounds turn white and white text turns black, handy for reading dark screenshots on e-ink screens. Like rotating, it edits the original file and keeps a backup you can get back with "Restore version before editing"; transparent areas stay transparent. Available in Live Preview, Reading view and the mind map's Edit image menu.
+
 ## [0.21.1] - 2026-12-12
 
 ### Fixed

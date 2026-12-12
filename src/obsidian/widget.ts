@@ -14,7 +14,7 @@ import { t } from "../i18n";
 import { type BlockPos, docLine, expanded, type Selected } from "./live-preview";
 import { defaultAlign, imgFile, imgSrc, isCaptionAlt } from "./render";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
-import { EditModal, quickRotate, savedNotice } from "./edit-modal";
+import { EditModal, quickInvert, quickRotate, savedNotice } from "./edit-modal";
 import { canEdit } from "./files";
 import { hasBackup, restoreBackup } from "./backups";
 import { originOf } from "./origins";
@@ -810,6 +810,13 @@ export class WidgetHost {
             .setIcon(icon)
             .onClick(() => void quickRotate(this.app, file, dir).then((ok) => ok && recordEdit(view, file.path))),
         );
+      m.addItem((i) =>
+        i
+          .setSection("ggi-edit")
+          .setTitle(t.invert)
+          .setIcon("contrast")
+          .onClick(() => void quickInvert(this.app, file).then((ok) => ok && recordEdit(view, file.path))),
+      );
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.annotate).setIcon("pencil-line").onClick(() => this.annotate(view, p, idx)));
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.resizeTitle).setIcon("scaling").onClick(() => this.resizeOriginal(view, p, idx)));
       m.addItem((i) => i.setSection("ggi-edit").setTitle(t.perspective).setIcon("scan").onClick(() => this.perspective(view, p, idx)));

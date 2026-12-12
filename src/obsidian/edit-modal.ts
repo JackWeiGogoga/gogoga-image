@@ -451,6 +451,36 @@ export async function quickRotate(app: App, f: TFile, dir: 1 | -1): Promise<bool
   }
 }
 
+/**
+ * 反色：黑底变白底、白字变黑字（群友：墨水屏上黑底图片看着费劲）。透明的地方不动。
+ * 和旋转一样直接改文件，改前留备份，菜单里能「恢复编辑前的版本」
+ */
+export async function quickInvert(app: App, f: TFile): Promise<boolean> {
+  try {
+    const img = await loadImage(app, f);
+    const out = createEl("canvas");
+    out.width = img.naturalWidth;
+    out.height = img.naturalHeight;
+    const ctx = out.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, out.width, out.height);
+    const px = data.data;
+    for (let i = 0; i < px.length; i += 4) {
+      px[i] = 255 - px[i];
+      px[i + 1] = 255 - px[i + 1];
+      px[i + 2] = 255 - px[i + 2];
+    }
+    ctx.putImageData(data, 0, 0);
+    const bytes = await canvasBytes(out, mimeOf(f.extension));
+    await overwriteKeepingTrash(app, f, bytes, (old) => putBackup(f, old));
+    return true;
+  } catch (err) {
+    console.error("[gogoga-image] invert failed", err);
+    new Notice(t.saveFailed);
+    return false;
+  }
+}
+
 /** 保存后几秒内能一键撤回；之后在右键菜单「恢复编辑前的版本」 */
 export function savedNotice(f: TFile): Notice {
   const frag = createFragment();
