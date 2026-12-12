@@ -3,7 +3,7 @@
  * 条目可以夹分组标题；列数按格子最小边长算，再把格子放大铺满一行。
  */
 
-import type { TFile } from "obsidian";
+import { getIcon, type TFile } from "obsidian";
 import { cachedTile, cancelTile, tile } from "./tiles";
 
 export type Entry = { kind: "head"; text: string; count: number } | { kind: "img"; file: TFile };
@@ -16,6 +16,8 @@ export interface GridOpts {
   order?: (f: TFile) => number | null;
   /** 格子下面第二行小字 */
   sub?: (f: TFile) => string;
+  /** 不是图片的文件（其他附件）：格子里画这个图标和扩展名，不读缩略图 */
+  icon?: (f: TFile) => string | null;
   /** 角上的小标记（「未引用」） */
   mark?: (f: TFile) => string | null;
   onClick: (f: TFile, e: MouseEvent) => void;
@@ -176,9 +178,13 @@ export class ImageGrid {
     el.toggleClass("is-selected", o.selected(f));
     const box = el.createDiv({ cls: "ggi-tile-img" });
     box.style.height = `${this.size}px`;
-    const img = box.createEl("img", { attr: { alt: "", draggable: "false" } });
-    const c = cachedTile(f);
-    if (c) img.src = c.url;
+    const icon = o.icon?.(f);
+    if (icon) fileIcon(box, icon, f.extension);
+    const img = icon ? null : box.createEl("img", { attr: { alt: "", draggable: "false" } });
+    const c = icon ? null : cachedTile(f);
+    if (!img) {
+      /* 其他附件：没有缩略图 */
+    } else if (c) img.src = c.url;
     else {
       box.addClass("is-loading");
       void tile(f).then((tl) => {
@@ -246,4 +252,13 @@ export class ImageGrid {
         o.onContext?.(f, e);
       });
   }
+}
+
+/** 附件的样子：文件类型图标 + 大写扩展名（图片库格子、详情里用） */
+export function fileIcon(parent: HTMLElement, icon: string, ext: string): HTMLElement {
+  const box = parent.createDiv({ cls: "ggi-file-icon" });
+  const svg = getIcon(icon) ?? getIcon("file");
+  if (svg) box.appendChild(svg);
+  box.createDiv({ cls: "ggi-file-ext", text: ext.toUpperCase() });
+  return box;
 }

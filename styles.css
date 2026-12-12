@@ -450,3 +450,11 @@ body.ggi-center-default .markdown-rendered .el-p > p > .image-embed { display: f
 /* Media Extended 把所有 ![](file:///…) 都当成媒体，库外图片上面多出一个红框「File URI is not pointing to a media file」
    （B 站反馈）。图片已经由这里画出来了，只藏紧挨在图片块前面的那个红框；真的视频、音频它照常处理 */
 .markdown-source-view .mx-external-media-embed.mx-invalid-notice:has(+ .ggi-lp) { display: none; }
+
+/* 图片库「其他附件」：文件类型图标 + 扩展名，没有棋盘格背景 */
+.ggi-lib.is-other .ggi-tile-img, .ggi-lib-preview.is-file { background: var(--background-secondary); }
+.ggi-file-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-muted); }
+.ggi-file-icon svg { width: 40px; height: 40px; stroke-width: 1.5; }
+.ggi-lib-preview .ggi-file-icon { cursor: pointer; }
+.ggi-lib-preview .ggi-file-icon svg { width: 56px; height: 56px; }
+.ggi-file-ext { font-size: var(--font-ui-smaller); font-weight: 600; letter-spacing: 0.04em; color: var(--text-faint); }

@@ -5,6 +5,7 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
+- The image library can manage other attachments too: pick "Other attachments" in the top dropdown to list PDFs, audio and video, Word / Excel / PowerPoint files, archives and so on. Find the unused ones, rename one or many, move them to another folder (links in notes and canvases follow) or move them to the trash. Tiles show a file-type icon; double-click to open. A file counts as used by the same rules as images: canvases and notes that mention the file name keep it.
 - "Invert colors (black background to white)" in the image menu: black backgrounds turn white and white text turns black, handy for reading dark screenshots on e-ink screens. Like rotating, it edits the original file and keeps a backup you can get back with "Restore version before editing"; transparent areas stay transparent. Available in Live Preview, Reading view and the mind map's Edit image menu.
 
 ## [0.21.1] - 2026-12-12

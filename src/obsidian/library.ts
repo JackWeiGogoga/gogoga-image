@@ -3,6 +3,8 @@
  * 按时间 / 大小 / 名字 / 引用数排序和分组；右边看详情、被哪些笔记引用（点了跳过去）；
  * 单张、多张改名、挪文件夹（链接跟着改）、移到回收站、批量处理、插入到笔记。
  * 「清理未引用的图片」也在这里：筛「未引用」（规则同以前：原文提到文件名、标注图的原图都算有用）。
+ * 「其他附件」（PDF、音视频、Office 文档等，B 站 背小小的也很可爱）：同样能筛未引用、改名、挪文件夹、删；
+ * 不做预览、插入、批量转格式，格子里画文件类型图标，双击用 Obsidian 或系统默认程序打开。
  */
 
 import { debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
@@ -11,9 +13,9 @@ import { openImageViewer } from "../shared/image-viewer";
 import { renderName, sanitize } from "../core/naming";
 import { t } from "../i18n";
 import { BatchModal } from "./batch";
-import { findUnused, fmtSize, IMAGE_EXT } from "./cleanup";
+import { ATTACH_EXT, findUnused, fmtSize, IMAGE_EXT } from "./cleanup";
 import { folderOf } from "./files";
-import { type Entry, ImageGrid } from "./grid";
+import { type Entry, fileIcon, ImageGrid } from "./grid";
 import { InsertModal } from "./insert-modal";
 import { moveImage } from "./move";
 import { cachedTile, knownSize } from "./tiles";
@@ -23,6 +25,22 @@ export const LIBRARY_VIEW = "gogoga-image-library";
 export type Filter = "all" | "unused" | "used";
 export type Sort = "new" | "old" | "big" | "small" | "name" | "refs";
 export type Group = "none" | "folder" | "month" | "type";
+export type Kind = "image" | "other";
+
+/** 扫一遍就把图片和其他附件的未引用都算出来，切换时不用再扫 */
+const ALL_EXT = new Set([...IMAGE_EXT, ...ATTACH_EXT]);
+
+/** 附件的文件类型图标（Lucide 名，换过名的按顺序试） */
+export function iconFor(ext: string): string {
+  const e = ext.toLowerCase();
+  if (e === "pdf" || e === "epub") return "file-text";
+  if (/^(mp3|wav|m4a|ogg|flac|aac|opus)$/.test(e)) return "file-audio";
+  if (/^(mp4|webm|mov|mkv|avi|m4v|ogv|3gp)$/.test(e)) return "file-video";
+  if (/^(xls|xlsx|ods|numbers|csv)$/.test(e)) return "file-spreadsheet";
+  if (/^(zip|rar|7z|gz|tar)$/.test(e)) return "file-archive";
+  if (/^(ppt|pptx|odp|key)$/.test(e)) return "presentation";
+  return "file-text";
+}
 
 export interface LibraryHost {
   convertOpts(): ConvertOpts;
@@ -37,15 +55,15 @@ export interface LibraryHost {
 /** 文件夹下拉里「本篇笔记」那一项的值（不会是文件夹路径） */
 const NOTE_OPT = "\u0000note";
 
-/** 这篇笔记里用到的图片，按在笔记里第一次出现的先后 */
-export function noteImages(app: ItemView["app"], note: TFile): TFile[] {
+/** 这篇笔记里用到的图片（或附件），按在笔记里第一次出现的先后 */
+export function noteImages(app: ItemView["app"], note: TFile, exts: Set<string> = IMAGE_EXT): TFile[] {
   const cache = app.metadataCache.getFileCache(note);
   const refs = [...(cache?.embeds ?? []), ...(cache?.links ?? [])].sort((a, b) => a.position.start.offset - b.position.start.offset);
   const out: TFile[] = [];
   const seen = new Set<string>();
   for (const r of refs) {
     const f = app.metadataCache.getFirstLinkpathDest(r.link.replace(/[#^].*$/, ""), note.path);
-    if (!f || seen.has(f.path) || !IMAGE_EXT.has(f.extension.toLowerCase())) continue;
+    if (!f || seen.has(f.path) || !exts.has(f.extension.toLowerCase())) continue;
     seen.add(f.path);
     out.push(f);
   }
@@ -57,8 +75,8 @@ export interface Ref {
   line: number;
 }
 
-export function allImages(app: { vault: { getFiles(): TFile[] } }): TFile[] {
-  return app.vault.getFiles().filter((f) => IMAGE_EXT.has(f.extension.toLowerCase()));
+export function allImages(app: { vault: { getFiles(): TFile[] } }, exts: Set<string> = IMAGE_EXT): TFile[] {
+  return app.vault.getFiles().filter((f) => exts.has(f.extension.toLowerCase()));
 }
 
 /** 这张图被哪些笔记的哪几行引用（Obsidian 解析出来的链接） */
@@ -90,6 +108,8 @@ export class LibraryView extends ItemView {
   filter: Filter = "all";
   sort: Sort = "new";
   group: Group = "none";
+  /** 看图片还是其他附件 */
+  kind: Kind = "image";
   selected = new Set<string>();
   private order: string[] = [];
   private anchor: string | null = null;
@@ -130,8 +150,9 @@ export class LibraryView extends ItemView {
   }
 
   /** 测试用 */
-  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean; note: string } {
+  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean; note: string; kind: Kind } {
     return {
+      kind: this.kind,
       note: this.note,
       picking: this.picking,
       shown: this.list.map((f) => f.path),
@@ -193,6 +214,7 @@ export class LibraryView extends ItemView {
       });
       return s;
     };
+    sel<Kind>("ggi-lib-kind", { image: t.kindImages, other: t.kindOther }, () => this.kind, (v) => this.setKind(v, false));
     sel<Filter>("ggi-lib-filter", { all: t.libraryAll, unused: t.libraryUnused, used: t.libraryUsed }, () => this.filter, (v) => this.setFilter(v, false));
     sel<Sort>(
       "ggi-lib-sort",
@@ -210,6 +232,7 @@ export class LibraryView extends ItemView {
     this.grid = new ImageGrid(body, {
       tile: Platform.isPhone ? 104 : 140,
       selected: (f) => this.selected.has(f.path),
+      icon: (f) => (this.isOther(f) ? iconFor(f.extension) : null),
       sub: (f) => {
         const d = knownSize(f);
         return (d ? `${d[0]}×${d[1]} · ` : "") + fmtSize(f.stat.size);
@@ -248,7 +271,7 @@ export class LibraryView extends ItemView {
       });
 
     const changed = (f: unknown): void => {
-      if (f instanceof TFile && IMAGE_EXT.has(f.extension.toLowerCase())) this.reload();
+      if (f instanceof TFile && ALL_EXT.has(f.extension.toLowerCase())) this.reload();
     };
     this.registerEvent(this.app.vault.on("create", changed));
     this.registerEvent(this.app.vault.on("delete", changed));
@@ -291,6 +314,28 @@ export class LibraryView extends ItemView {
     this.rebuild();
   }
 
+  /** 切换看图片还是其他附件；选中的清掉 */
+  setKind(k: Kind, rebuild = true): void {
+    if (k === this.kind) return;
+    this.kind = k;
+    const s = this.contentEl.querySelector<HTMLSelectElement>(".ggi-lib-kind");
+    if (s) s.value = k;
+    this.contentEl.toggleClass("is-other", k === "other");
+    this.selected.clear();
+    this.order = [];
+    this.focus = this.anchor = null;
+    this.setPicking(false);
+    if (rebuild) this.rebuild();
+  }
+
+  private exts(): Set<string> {
+    return this.kind === "other" ? ATTACH_EXT : IMAGE_EXT;
+  }
+
+  private isOther(f: TFile): boolean {
+    return !IMAGE_EXT.has(f.extension.toLowerCase());
+  }
+
   /** 切到「未引用」：要先扫一遍全库（读笔记、白板原文） */
   setFilter(f: Filter, rebuild = true): void {
     this.filter = f;
@@ -310,7 +355,7 @@ export class LibraryView extends ItemView {
     this.banner.show();
     this.banner.empty();
     this.banner.createSpan({ text: t.cleanupScanning });
-    this.scanning = findUnused(this.app)
+    this.scanning = findUnused(this.app, ALL_EXT)
       .then((fs) => {
         this.unused = new Set(fs.map((f) => f.path));
       })
@@ -323,7 +368,7 @@ export class LibraryView extends ItemView {
 
   private rebuild(): void {
     if (!this.grid) return;
-    const all = allImages(this.app);
+    const all = allImages(this.app, this.exts());
     this.refs = new Map();
     for (const targets of Object.values(this.app.metadataCache.resolvedLinks))
       for (const p of Object.keys(targets)) this.refs.set(p, (this.refs.get(p) ?? 0) + 1);
@@ -346,7 +391,7 @@ export class LibraryView extends ItemView {
     for (const s of this.ordered) s.disabled = !!this.note;
 
     const words = this.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const source = noteFile instanceof TFile ? noteImages(this.app, noteFile) : all;
+    const source = noteFile instanceof TFile ? noteImages(this.app, noteFile, this.exts()) : all;
     let list = source.filter((f) => {
       if (this.folder && !f.path.startsWith(this.folder + "/")) return false;
       if (words.length && !words.every((w) => f.path.toLowerCase().includes(w))) return false;
@@ -399,7 +444,7 @@ export class LibraryView extends ItemView {
     if (this.focus && !live.has(this.focus)) this.focus = null;
     this.grid.setEntries(entries);
     const total = list.reduce((s, f) => s + f.stat.size, 0);
-    this.countEl.setText(t.libraryCount(list.length, fmtSize(total)));
+    this.countEl.setText((this.kind === "other" ? t.otherCount : t.libraryCount)(list.length, fmtSize(total)));
     this.renderBanner(list, total);
     this.renderDetail();
   }
@@ -410,8 +455,9 @@ export class LibraryView extends ItemView {
     b.empty();
     if (this.filter !== "unused") return void b.hide();
     b.show();
-    if (!list.length) return void b.createSpan({ text: t.cleanupNone });
-    b.createSpan({ text: t.cleanupFound(list.length, fmtSize(total)) });
+    const other = this.kind === "other";
+    if (!list.length) return void b.createSpan({ text: other ? t.otherNone : t.cleanupNone });
+    b.createSpan({ text: (other ? t.otherFound : t.cleanupFound)(list.length, fmtSize(total)) });
     b.createSpan({ cls: "ggi-lib-banner-hint", text: this.permanent() ? t.cleanupPermanentHint : t.cleanupTrashHint });
     b.createEl("button", { cls: "mod-warning ggi-lib-trash-all", text: this.permanent() ? t.cleanupDelete(list.length) : t.cleanupTrash(list.length) }).addEventListener("click", () =>
       this.trash(list.slice(), true),
@@ -491,6 +537,7 @@ export class LibraryView extends ItemView {
   }
 
   private view(f: TFile): void {
+    if (this.isOther(f)) return void this.openFile(f);
     const items = this.list.map((x) => ({ src: this.srcOf(x), alt: x.name }));
     const img = createEl("img", { attr: { src: this.srcOf(f), alt: f.name } });
     openImageViewer(img, "ggi-lightbox", t.closeImage, undefined, { items, index: Math.max(0, this.list.indexOf(f)) });
@@ -502,7 +549,8 @@ export class LibraryView extends ItemView {
     const picked = this.picked();
     if (picked.length === 0) {
       d.addClass("is-empty");
-      d.createDiv({ cls: "ggi-lib-hint", text: Platform.isMobile ? t.libraryPickHintTouch : t.libraryPickHint });
+      const other = this.kind === "other";
+      d.createDiv({ cls: "ggi-lib-hint", text: Platform.isMobile ? (other ? t.otherPickHintTouch : t.libraryPickHintTouch) : other ? t.otherPickHint : t.libraryPickHint });
       return;
     }
     d.removeClass("is-empty");
@@ -511,15 +559,18 @@ export class LibraryView extends ItemView {
       const btn = (text: string, cls: string, run: () => void): void => {
         box.createEl("button", { cls, text, attr: { type: "button" } }).addEventListener("click", run);
       };
-      btn(t.libraryInsert, "mod-cta ggi-lib-insert", () => void this.insert(files));
+      const other = files.some((f) => this.isOther(f));
+      if (other) {
+        if (files.length === 1) btn(t.libraryOpen, "mod-cta ggi-lib-open", () => this.openFile(files[0]));
+      } else btn(t.libraryInsert, "mod-cta ggi-lib-insert", () => void this.insert(files));
       btn(files.length > 1 ? t.libraryRenameMany : t.libraryRename, "ggi-lib-rename", () => this.rename(files));
       btn(t.libraryMove, "ggi-lib-move", () => this.move(files));
-      btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open());
+      if (!other) btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open());
       btn(this.permanent() ? t.libraryDelete : t.libraryTrash, "mod-warning ggi-lib-trash", () => this.trash(files));
     };
     if (picked.length > 1) {
       const size = picked.reduce((s, f) => s + f.stat.size, 0);
-      d.createDiv({ cls: "ggi-lib-multi", text: t.librarySelected(picked.length, fmtSize(size)) });
+      d.createDiv({ cls: "ggi-lib-multi", text: (this.kind === "other" ? t.otherSelected : t.librarySelected)(picked.length, fmtSize(size)) });
       const strip = d.createDiv({ cls: "ggi-lib-strip" });
       for (const f of picked.slice(0, 12)) {
         const src = cachedTile(f)?.url;
@@ -531,16 +582,22 @@ export class LibraryView extends ItemView {
     }
     const f = picked[0];
     const pv = d.createDiv({ cls: "ggi-lib-preview" });
-    const im = pv.createEl("img", { attr: { src: this.srcOf(f), alt: "" } });
-    im.addEventListener("click", () => this.view(f));
+    const meta = createDiv({ cls: "ggi-lib-meta" });
+    if (this.isOther(f)) {
+      pv.addClass("is-file");
+      fileIcon(pv, iconFor(f.extension), f.extension).addEventListener("click", () => this.openFile(f));
+    } else {
+      const im = pv.createEl("img", { attr: { src: this.srcOf(f), alt: "" } });
+      im.addEventListener("click", () => this.view(f));
+      const dim = knownSize(f);
+      const dimEl = meta.createDiv({ text: dim ? `${dim[0]} × ${dim[1]}` : "" });
+      if (!dim)
+        im.addEventListener("load", () => {
+          if (im.naturalWidth) dimEl.setText(`${im.naturalWidth} × ${im.naturalHeight}`);
+        });
+    }
     d.createDiv({ cls: "ggi-lib-name", text: f.name });
-    const meta = d.createDiv({ cls: "ggi-lib-meta" });
-    const dim = knownSize(f);
-    const dimEl = meta.createDiv({ text: dim ? `${dim[0]} × ${dim[1]}` : "" });
-    if (!dim)
-      im.addEventListener("load", () => {
-        if (im.naturalWidth) dimEl.setText(`${im.naturalWidth} × ${im.naturalHeight}`);
-      });
+    d.appendChild(meta);
     meta.createDiv({ text: fmtSize(f.stat.size) });
     meta.createDiv({ text: new Date(f.stat.mtime).toLocaleString() });
     meta.createDiv({ cls: "ggi-lib-path", text: folderOf(f.path) || "/" });
@@ -559,6 +616,13 @@ export class LibraryView extends ItemView {
         void this.jump(r);
       });
     }
+  }
+
+  /** 其他附件：Obsidian 能看的（PDF、音视频）在新标签页打开，别的交给系统默认程序 */
+  private openFile(f: TFile): void {
+    const app = this.app as unknown as { viewRegistry?: { isExtensionRegistered(e: string): boolean }; openWithDefaultApp?(p: string): void };
+    if (app.viewRegistry?.isExtensionRegistered(f.extension.toLowerCase()) || !app.openWithDefaultApp) void this.app.workspace.getLeaf("tab").openFile(f);
+    else app.openWithDefaultApp(f.path);
   }
 
   /** 打开笔记并跳到那一行（笔记已经开着就切过去） */
@@ -580,11 +644,17 @@ export class LibraryView extends ItemView {
     const files = this.picked();
     if (!files.length) return;
     const m = new Menu();
-    m.addItem((i) => i.setTitle(t.libraryInsert).setIcon("image-plus").onClick(() => void this.insert(files)));
-    if (files.length === 1) m.addItem((i) => i.setTitle(t.view).setIcon("maximize-2").onClick(() => this.view(files[0])));
+    const other = files.some((f) => this.isOther(f));
+    if (!other) m.addItem((i) => i.setTitle(t.libraryInsert).setIcon("image-plus").onClick(() => void this.insert(files)));
+    if (files.length === 1)
+      m.addItem((i) =>
+        other
+          ? i.setTitle(t.libraryOpen).setIcon("file-symlink").onClick(() => this.openFile(files[0]))
+          : i.setTitle(t.view).setIcon("maximize-2").onClick(() => this.view(files[0])),
+      );
     m.addItem((i) => i.setTitle(files.length > 1 ? t.libraryRenameMany : t.libraryRename).setIcon("pencil").onClick(() => this.rename(files)));
     m.addItem((i) => i.setTitle(t.libraryMove).setIcon("folder-input").onClick(() => this.move(files)));
-    m.addItem((i) => i.setTitle(t.batchOpen).setIcon("layers").onClick(() => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open()));
+    if (!other) m.addItem((i) => i.setTitle(t.batchOpen).setIcon("layers").onClick(() => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open()));
     if (files.length === 1) this.app.workspace.trigger("file-menu", m, files[0], "gogoga-image-library", this.leaf);
     m.addItem((i) =>
       i
@@ -613,7 +683,8 @@ export class LibraryView extends ItemView {
   trash(files: TFile[], fromCleanup = false): void {
     if (!files.length) return;
     const used = files.filter((f) => (this.refs.get(f.path) ?? 0) > 0).length;
-    new ConfirmModal(this.app, this.permanent() ? t.libraryDeleteConfirm(files.length) : t.libraryTrashConfirm(files.length), used ? t.libraryTrashUsed(used) : this.permanent() ? t.cleanupPermanentHint : t.cleanupTrashHint, this.permanent() ? t.libraryDelete : t.libraryTrash, async () => {
+    const o = files.some((f) => this.isOther(f));
+    new ConfirmModal(this.app, this.permanent() ? (o ? t.otherDeleteConfirm : t.libraryDeleteConfirm)(files.length) : (o ? t.otherTrashConfirm : t.libraryTrashConfirm)(files.length), used ? (o ? t.otherTrashUsed : t.libraryTrashUsed)(used) : this.permanent() ? t.cleanupPermanentHint : t.cleanupTrashHint, this.permanent() ? t.libraryDelete : t.libraryTrash, async () => {
       let n = 0;
       for (const f of files) {
         try {
@@ -624,7 +695,7 @@ export class LibraryView extends ItemView {
         }
       }
       if (fromCleanup || this.unused) for (const f of files) this.unused?.delete(f.path);
-      new Notice(this.permanent() ? t.cleanupDeleted(n) : t.cleanupTrashed(n));
+      new Notice(this.permanent() ? (o ? t.otherDeleted : t.cleanupDeleted)(n) : (o ? t.otherTrashed : t.cleanupTrashed)(n));
     }).open();
   }
 
@@ -655,7 +726,7 @@ export class LibraryView extends ItemView {
         await moveImage(this.app, f, to);
         n++;
       }
-      new Notice(t.libraryRenamed(n));
+      new Notice((sorted.some((f) => this.isOther(f)) ? t.otherRenamed : t.libraryRenamed)(n));
     }).open();
   }
 
@@ -676,7 +747,7 @@ export class LibraryView extends ItemView {
         await moveImage(this.app, f, to);
         n++;
       }
-      new Notice(t.libraryMoved(n, dir || "/"));
+      new Notice((files.some((f) => this.isOther(f)) ? t.otherMoved : t.libraryMoved)(n, dir || "/"));
     }, folders).open();
   }
 }
