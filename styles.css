@@ -446,3 +446,7 @@ body.ggi-center-default .markdown-rendered .el-p > p > .image-embed { display: f
   border-top: none;
   padding-bottom: 0;
 }
+
+/* Media Extended 把所有 ![](file:///…) 都当成媒体，库外图片上面多出一个红框「File URI is not pointing to a media file」
+   （B 站反馈）。图片已经由这里画出来了，只藏紧挨在图片块前面的那个红框；真的视频、音频它照常处理 */
+.markdown-source-view .mx-external-media-embed.mx-invalid-notice:has(+ .ggi-lp) { display: none; }

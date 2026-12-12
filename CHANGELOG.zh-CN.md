@@ -4,6 +4,9 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+### 修复
+- 同时装了 Media Extended 时，库外图片（file:/// 链接）上方不再多出一个「File URI is not pointing to a media file」的红框。Media Extended 会把所有 file:/// 链接都当成媒体处理；图片已经由本插件显示，这个红框就藏掉了，真正的视频、音频照常由它处理。
+
 ## [0.21.0] - 2026-12-11
 
 ### 改进

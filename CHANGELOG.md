@@ -4,6 +4,9 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- With Media Extended installed, images outside the vault (file:/// links) no longer show a "File URI is not pointing to a media file" box above them. Media Extended treats every file:/// link as media; since this plugin already shows the image, that box is hidden. Real video and audio are still handled by Media Extended.
+
 ## [0.21.0] - 2026-12-11
 
 ### Improved
