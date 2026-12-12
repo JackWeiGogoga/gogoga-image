@@ -4,6 +4,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-12
+
 ### Added
 - The image library can manage other attachments too: pick "Other attachments" in the top dropdown to list PDFs, audio and video, Word / Excel / PowerPoint files, archives and so on. Find the unused ones, rename one or many, move them to another folder (links in notes and canvases follow) or move them to the trash. Tiles show a file-type icon; double-click to open. A file counts as used by the same rules as images: canvases and notes that mention the file name keep it.
 - "Invert colors (black background to white)" in the image menu: black backgrounds turn white and white text turns black, handy for reading dark screenshots on e-ink screens. Like rotating, it edits the original file and keeps a backup you can get back with "Restore version before editing"; transparent areas stay transparent. Available in Live Preview, Reading view and the mind map's Edit image menu.
@@ -264,7 +266,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.0...HEAD
+[0.22.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.1...0.22.0
 [0.21.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.0...0.21.1
 [0.21.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.19.0...0.20.0
