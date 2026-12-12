@@ -77,7 +77,36 @@ export class ImageGrid {
     this.relayout(true);
   }
 
-  /** 选中状态变了：重画看得见的格子 */
+  /**
+   * 选中状态、序号变了：原地改看得见的格子（不拆了重建，图不会一闪，GitHub #13）。
+   * 角标、第二行小字这些不在这里变，要整个重画用 refresh
+   */
+  restyle(): void {
+    const o = this.opts;
+    for (const [i, row] of this.shown) {
+      const files = this.rows[i]?.files;
+      if (!files) continue;
+      const tiles = row.querySelectorAll<HTMLElement>(":scope > .ggi-tile");
+      files.forEach((f, k) => {
+        const el = tiles[k];
+        if (!el) return;
+        el.toggleClass("is-selected", o.selected(f));
+        if (!o.order) return;
+        const n = o.order(f);
+        let badge = el.querySelector<HTMLElement>(":scope > .ggi-tile-n");
+        if (!n) badge?.remove();
+        else {
+          if (!badge) {
+            badge = createDiv({ cls: "ggi-tile-n" });
+            el.querySelector(":scope > .ggi-tile-img")?.after(badge);
+          }
+          badge.setText(String(n));
+        }
+      });
+    }
+  }
+
+  /** 列表内容变了：拆掉看得见的格子重画 */
   refresh(): void {
     for (const [, el] of this.shown) el.remove();
     this.shown.clear();

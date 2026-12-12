@@ -41,17 +41,27 @@ export interface Shrunk {
   n: number;
   before: number;
   after: number;
+  /** 设了转格式却留了原图的张数：JPG / WebP 默认不重新压缩、转完反而更大 */
+  lossy: number;
+  bigger: number;
 }
 
 export function newShrunk(): Shrunk {
-  return { n: 0, before: 0, after: 0 };
+  return { n: 0, before: 0, after: 0, lossy: 0, bigger: 0 };
 }
 
-/** 压缩过就提示一次「1.2 MB → 180 KB（省 85%）」，几张合在一起；没压缩、没变小、设置关了都不提示 */
+/**
+ * 压缩过就提示一次「1.2 MB → 180 KB（省 85%）」，几张合在一起；
+ * 设了转格式却有图没转，也说一句为什么（微信群：拖图转格式「有时成功有时失败」，其实是 JPG 默认不转、转完更大留原图）。
+ * 什么都没发生、设置关了都不提示
+ */
 export function shrunkNotice(o: PasteOpts, s: Shrunk): void {
-  if (!(o.notice?.() ?? true) || s.n === 0 || s.after >= s.before) return;
-  const pct = Math.round((1 - s.after / s.before) * 100);
-  new Notice(t.pasteShrunk(s.n, fmtSize(s.before), fmtSize(s.after), pct), 4000);
+  if (!(o.notice?.() ?? true)) return;
+  const lines: string[] = [];
+  if (s.n > 0 && s.after < s.before) lines.push(t.pasteShrunk(s.n, fmtSize(s.before), fmtSize(s.after), Math.round((1 - s.after / s.before) * 100)));
+  if (s.lossy) lines.push(t.pasteKeptLossy(s.lossy));
+  if (s.bigger) lines.push(t.pasteKeptBigger(s.bigger));
+  if (lines.length) new Notice(lines.join("\n"), lines.length > 1 || s.lossy ? 7000 : 4000);
 }
 
 function extOf(f: File): string | null {
@@ -79,12 +89,13 @@ export async function inputFor(o: PasteOpts, note: TFile, date: Date, orig: stri
 /** 存一张图：转格式、缩小（按设置）、按模板命名、放进保存文件夹 */
 export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile, date: Date, shrunk?: Shrunk, input?: string): Promise<TFile> {
   const { app } = o;
-  const { bytes, ext, changed } = await convert(raw, rawExt, o.convert());
+  const { bytes, ext, changed, kept } = await convert(raw, rawExt, o.convert());
   if (shrunk && changed && bytes.byteLength < raw.byteLength) {
     shrunk.n++;
     shrunk.before += raw.byteLength;
     shrunk.after += bytes.byteLength;
   }
+  if (shrunk && kept) shrunk[kept]++;
   const folder = await saveFolder(o, note, date, ext);
   await ensureFolder(app, folder);
   const at = (b: string) => (folder ? `${folder}/${b}.${ext}` : `${b}.${ext}`);

@@ -4,6 +4,15 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- "Grayscale" in the image menu (Bilibili feedback): like "Invert colors", it edits the original and keeps a backup you can get back with "Restore version before editing"; transparent areas stay transparent. Available in Live Preview, Reading view and the mind map's Edit image menu.
+- "Colors" in Batch process: turn images to grayscale or invert them, for the current note, a folder, the whole vault or the images selected in the library. Use it on its own or together with converting, shrinking and renaming; without a format change the images keep their format, and the originals go to the trash. GIF, SVG and annotated images are left alone.
+
+### Improved
+- When a pasted or dropped image is not converted even though a format is set, a notice now says why (WeChat group feedback: "converting dropped images sometimes works and sometimes doesn't"). JPG and WebP are not recompressed by default (compressing photos again makes them blurrier; turn on "Recompress JPG and WebP too" to convert them), and a result that would be bigger keeps the original. It shares the "Show how much was saved" switch, and several images share one notice.
+- Selecting images in the image library no longer flickers (#13): tiles change their selected state in place instead of the whole grid redrawing, and the preview shows the thumbnail first, then the full image once it loads.
+- "Move to folder" in the image library now suggests folders with Obsidian's own suggestion list (#13), styled by your theme and navigable with the arrow keys. Typing a new folder name and pressing Enter still moves to what you typed instead of switching to an existing folder.
+
 ## [0.22.1] - 2026-12-12
 
 ### Fixed

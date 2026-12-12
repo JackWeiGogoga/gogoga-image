@@ -183,7 +183,7 @@ export class InsertModal extends Modal {
       const v = get();
       for (const b of Array.from(row.querySelectorAll<HTMLElement>(".ggi-seg-btn"))) b.toggleClass("is-active", b.dataset.v === v);
     }
-    this.grid?.refresh();
+    this.grid?.restyle();
   }
 
   insert(): void {

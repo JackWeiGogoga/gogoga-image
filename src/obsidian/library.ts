@@ -7,7 +7,7 @@
  * 不做预览、插入、批量转格式，格子里画文件类型图标，双击用 Obsidian 或系统默认程序打开。
  */
 
-import { debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { AbstractInputSuggest, type App, debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import type { ConvertOpts } from "../core/convert";
 import { openImageViewer } from "../shared/image-viewer";
 import { renderName, sanitize } from "../core/naming";
@@ -475,7 +475,7 @@ export class LibraryView extends ItemView {
     this.order = paths.slice();
     this.focus = paths.length ? paths[paths.length - 1] : null;
     this.anchor = this.focus;
-    this.grid.refresh();
+    this.grid.restyle();
     this.renderDetail();
   }
 
@@ -498,7 +498,7 @@ export class LibraryView extends ItemView {
       this.order.push(f.path);
     }
     this.focus = this.anchor = f.path;
-    this.grid.refresh();
+    this.grid.restyle();
     this.renderDetail();
   }
 
@@ -527,7 +527,7 @@ export class LibraryView extends ItemView {
     }
     this.focus = this.selected.has(f.path) ? f.path : (this.order[this.order.length - 1] ?? null);
     if (this.picking && !this.selected.size) this.setPicking(false);
-    this.grid.refresh();
+    this.grid.restyle();
     this.renderDetail();
   }
 
@@ -587,13 +587,24 @@ export class LibraryView extends ItemView {
       pv.addClass("is-file");
       fileIcon(pv, iconFor(f.extension), f.extension).addEventListener("click", () => this.openFile(f));
     } else {
-      const im = pv.createEl("img", { attr: { src: this.srcOf(f), alt: "" } });
+      // 先放已经有的缩略图，大图加载好再换上：选图时预览不会先空一下（GitHub #13）
+      const full = this.srcOf(f);
+      const thumb = cachedTile(f)?.url;
+      const im = pv.createEl("img", { attr: { src: thumb && thumb !== full ? thumb : full, alt: "" } });
+      if (thumb && thumb !== full && full) {
+        const pre = new Image();
+        pre.onload = () => {
+          if (im.isConnected) im.src = full;
+        };
+        pre.src = full;
+      }
       im.addEventListener("click", () => this.view(f));
       const dim = knownSize(f);
       const dimEl = meta.createDiv({ text: dim ? `${dim[0]} × ${dim[1]}` : "" });
       if (!dim)
         im.addEventListener("load", () => {
-          if (im.naturalWidth) dimEl.setText(`${im.naturalWidth} × ${im.naturalHeight}`);
+          // 先放的是缩略图时，它的尺寸不算：等换成大图再读
+          if (im.naturalWidth && im.getAttribute("src") === full) dimEl.setText(`${im.naturalWidth} × ${im.naturalHeight}`);
         });
     }
     d.createDiv({ cls: "ggi-lib-name", text: f.name });
@@ -772,12 +783,8 @@ export class PromptModal extends Modal {
     if (this.desc) c.createDiv({ cls: "ggi-prompt-desc", text: this.desc });
     const input = c.createEl("input", { cls: "ggi-prompt-input", attr: { type: "text", spellcheck: "false" } });
     input.value = this.value;
-    if (this.suggest.length) {
-      const id = `ggi-dl-${Date.now()}`;
-      const dl = c.createEl("datalist", { attr: { id } });
-      for (const s of this.suggest) dl.createEl("option", { value: s });
-      input.setAttr("list", id);
-    }
+    // 候选（文件夹）：用 Obsidian 自己的建议列表，样式跟主题走、能用方向键选（系统 datalist 又小又丑，GitHub #13）
+    const sg = this.suggest.length ? new ListSuggest(this.app, input, this.suggest, () => void ok()) : null;
     let busy = false;
     const ok = async (): Promise<void> => {
       if (busy) return;
@@ -800,7 +807,8 @@ export class PromptModal extends Modal {
           .onClick(() => void ok()),
       );
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) {
+      // 建议列表开着时 Enter 是选这一项，不是确定
+      if (e.key === "Enter" && !e.isComposing && !sg?.shown) {
         e.preventDefault();
         void ok();
       }
@@ -813,6 +821,55 @@ export class PromptModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty();
+  }
+}
+
+/** 输入框下面的建议列表：包含输入的字（不分大小写）就列出来，空着列全部；打的字不是已有的一项时它排第一 */
+class ListSuggest extends AbstractInputSuggest<string> {
+  shown = false;
+
+  constructor(
+    app: App,
+    private readonly input: HTMLInputElement,
+    private readonly items: string[],
+    private readonly submit: () => void,
+  ) {
+    super(app, input);
+    this.limit = 200;
+  }
+
+  protected getSuggestions(query: string): string[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return this.items;
+    const hits = this.items.filter((s) => s.toLowerCase().includes(q));
+    // 打的是新文件夹：它排第一个（默认高亮的那个），直接按 Enter 还是打的这个，不会被换成已有的文件夹
+    return hits.some((s) => s.toLowerCase() === q) ? hits : [query.trim(), ...hits];
+  }
+
+  renderSuggestion(value: string, el: HTMLElement): void {
+    el.setText(value || "/");
+  }
+
+  selectSuggestion(value: string): void {
+    // 选的就是框里已经写着的（打完字直接 Enter）：当成确定
+    if (value === this.input.value.trim()) {
+      this.close();
+      this.submit();
+      return;
+    }
+    this.setValue(value);
+    this.input.dispatchEvent(new Event("input"));
+    this.close();
+  }
+
+  open(): void {
+    super.open();
+    this.shown = true;
+  }
+
+  close(): void {
+    super.close();
+    this.shown = false;
   }
 }
 
