@@ -162,3 +162,53 @@ test("{输入}：批量改名认名字时填没填都算符合", () => {
   assert.equal(matchesTemplate("{日期} {prompt}", "20261203 日落", "n"), true);
   assert.equal(matchesTemplate("{日期}-{输入}-{序号}", "image", "n"), false);
 });
+
+import { folderForNote, renameForNote } from "../../src/core/naming";
+
+test("笔记改名：按模板起的图片名只换笔记名那段", () => {
+  const T = "{笔记名}-{日期}-{序号}";
+  assert.equal(renameForNote(T, "周报-20261203-01", "周报", "月报"), "月报-20261203-01");
+  assert.equal(renameForNote(T, "周报-20261203-12", "周报", "第 3 周 周报"), "第 3 周 周报-20261203-12");
+  // 对不上（手动起的名字、别的笔记的、不同模板）不改
+  assert.equal(renameForNote(T, "截图", "周报", "月报"), null);
+  assert.equal(renameForNote(T, "日报-20261203-01", "周报", "月报"), null);
+  assert.equal(renameForNote(T, "周报-封面", "周报", "月报"), null);
+  // 没有 {笔记名} 的模板、名字没变：不改
+  assert.equal(renameForNote("{日期}-{序号}", "20261203-01", "周报", "月报"), null);
+  assert.equal(renameForNote(T, "周报-20261203-01", "周报", "周报"), null);
+  // 没有 {序号} 时重名加的 -2 也认
+  assert.equal(renameForNote("{笔记名}-{原名}", "周报-image-2", "周报", "月报"), "月报-image-2");
+  // 截断的笔记名、笔记名里有文件名不能用的字符
+  assert.equal(renameForNote("{笔记名:4}-{日期}", "一二三四-20261203", "一二三四五六", "甲乙丙丁戊"), "甲乙丙丁-20261203");
+  assert.equal(renameForNote(T, "A-B-20261203-01", "A:B", "C"), "C-20261203-01");
+  // 笔记名出现两次
+  assert.equal(renameForNote("{笔记名}/{笔记名}-{序号}".replace("/", "_"), "周报_周报-01", "周报", "月报"), "月报_月报-01");
+  // 自定义日期格式、输入
+  assert.equal(renameForNote("{笔记名} {YYYY-MM-DD HH_mm}", "周报 2026-12-03 09_05", "周报", "月报"), "月报 2026-12-03 09_05");
+  assert.equal(renameForNote("{笔记名}-{输入}-{序号}", "周报-封面图-01", "周报", "月报"), "月报-封面图-01");
+  assert.equal(renameForNote("{笔记名}-{输入}-{序号}", "周报-01", "周报", "月报"), "月报-01");
+});
+
+test("笔记改名、挪动：附件文件夹跟着走", () => {
+  const o = { note: "周报", noteFolder: "工作/2026" };
+  // 相对笔记文件夹、带笔记名
+  assert.equal(folderForNote("./assets/{笔记名}", "工作/2026/assets/周报", o, { note: "月报", noteFolder: "工作/2026" }), "工作/2026/assets/月报");
+  assert.equal(folderForNote("./assets/{笔记名}", "工作/2026/assets/周报", o, { note: "周报", noteFolder: "归档" }), "归档/assets/周报");
+  // ./assets 只跟着挪文件夹；只改名不动
+  assert.equal(folderForNote("./assets", "工作/2026/assets", o, { note: "月报", noteFolder: "工作/2026" }), null);
+  assert.equal(folderForNote("./assets", "工作/2026/assets", o, { note: "周报", noteFolder: "归档" }), "归档/assets");
+  assert.equal(folderForNote("./", "工作/2026", o, { note: "周报", noteFolder: "" }), "");
+  // 固定文件夹：不动
+  assert.equal(folderForNote("附件/{日期}", "附件/20261203", o, { note: "月报", noteFolder: "x" }), null);
+  // 固定文件夹 + 笔记名，日期按原来的留着
+  assert.equal(folderForNote("附件/{年}/{笔记名}", "附件/2025/周报", o, { note: "月报", noteFolder: "x" }), "附件/2025/月报");
+  // {笔记文件夹} 整段、拍平成一段
+  assert.equal(folderForNote("附件/{笔记文件夹}/{笔记名}", "附件/工作/2026/周报", o, { note: "周报", noteFolder: "归档" }), "附件/归档/周报");
+  assert.equal(folderForNote("附件/{笔记文件夹}-图", "附件/工作-2026-图", o, { note: "周报", noteFolder: "生活" }), "附件/生活-图");
+  // 根目录的笔记
+  assert.equal(folderForNote("./assets/{笔记名}", "assets/周报", { note: "周报", noteFolder: "" }, { note: "周报", noteFolder: "甲" }), "甲/assets/周报");
+  // 不在对应位置（别的笔记的文件夹、手动挪过的）：不动
+  assert.equal(folderForNote("./assets/{笔记名}", "工作/2026/assets/日报", o, { note: "月报", noteFolder: "工作/2026" }), null);
+  assert.equal(folderForNote("./assets/{笔记名}", "别处", o, { note: "月报", noteFolder: "工作/2026" }), null);
+  assert.equal(folderForNote("", "工作/2026", o, { note: "月报", noteFolder: "x" }), null);
+});

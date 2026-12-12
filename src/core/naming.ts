@@ -149,8 +149,22 @@ export function pickName(tpl: string, v: NameVars, exists: (base: string) => boo
  * 模板里没有 {序号} 时重名会加 -2、-3，也算符合
  */
 export function matchesTemplate(tpl: string, base: string, note: string): boolean {
+  return nameMatcher(tpl, note).re.test(base);
+}
+
+/** 文件名里不能有的字符换成 -（和 sanitize 一样，不去首尾）：{笔记名} 在名字里的样子 */
+function noteInName(note: string, arg?: string): string {
+  return clip(note.replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-").replace(/-{2,}/g, "-"), arg);
+}
+
+/**
+ * 按模板认名字的正则：每个变量一个命名分组 g0、g1…，{笔记名} 的分组记在 notes 里（和参数一起，改名时按新笔记名重写）。
+ * 带 d 标志，exec 能拿到每段的位置
+ */
+function nameMatcher(tpl: string, note: string): { re: RegExp; notes: { g: string; arg?: string }[] } {
   const src = tpl.trim() || DEFAULT_TEMPLATE;
   const frags: string[] = [];
+  const notes: { g: string; arg?: string }[] = [];
   // {输入} 可能填了也可能没填：连同两边的分隔符整段当一个可有可无的片段
   const withInput = src.replace(INPUT_SPAN, (all, l: string, r: string, off: number, whole: string) => {
     const atEdge = off === 0 || off + all.length === whole.length;
@@ -170,7 +184,8 @@ export function matchesTemplate(tpl: string, base: string, note: string): boolea
     switch (key.toLowerCase()) {
       case "笔记名":
       case "note":
-        f = escapeRe(clip(note.replace(/[\\/:*?"<>|#^[\]\n\r\t]/g, "-").replace(/-{2,}/g, "-"), arg));
+        f = escapeRe(noteInName(note, arg));
+        notes.push({ g: `g${frags.length}`, arg });
         break;
       case "日期":
       case "date":
@@ -204,9 +219,155 @@ export function matchesTemplate(tpl: string, base: string, note: string): boolea
     return `\uE000${frags.length - 1}\uE000`;
   });
   const clean = sanitize(marked);
-  const re = escapeRe(clean).replace(/\uE000(\d+)\uE000/g, (_a, i: string) => `(?:${frags[Number(i)]})`);
+  const re = escapeRe(clean).replace(/\uE000(\d+)\uE000/g, (_a, i: string) => `(?<g${i}>${frags[Number(i)]})`);
   const dup = hasSeq(src) ? "" : "(?:-\\d+)?";
-  return new RegExp(`^${re}${dup}$`, "u").test(base);
+  return { re: new RegExp(`^${re}${dup}$`, "du"), notes };
+}
+
+/**
+ * 笔记改名后，按模板起的图片名跟着改（B 站：附件跟着笔记走）：名字能对上「用旧笔记名套模板」才改，
+ * 只换 {笔记名} 那几段，日期、序号这些原样留着。对不上、模板里没有 {笔记名}、改完一样都返回 null
+ */
+export function renameForNote(tpl: string, base: string, oldNote: string, newNote: string): string | null {
+  if (oldNote === newNote) return null;
+  const { re, notes } = nameMatcher(tpl, oldNote);
+  if (!notes.length) return null;
+  const m = re.exec(base);
+  // d 标志的分段位置
+  const idx: Record<string, [number, number] | undefined> | undefined = (m as unknown as { indices?: { groups?: Record<string, [number, number] | undefined> } } | null)?.indices?.groups;
+  if (!m || !idx) return null;
+  const spans = notes
+    .map((n) => ({ at: idx[n.g], text: noteInName(newNote, n.arg) }))
+    .filter((x): x is { at: [number, number]; text: string } => !!x.at)
+    .sort((a, b) => b.at[0] - a.at[0]);
+  let out = base;
+  for (const s of spans) out = out.slice(0, s.at[0]) + s.text + out.slice(s.at[1]);
+  out = sanitize(out);
+  return out && out !== base ? out : null;
+}
+
+type FolderPiece = { lit: string } | { kind: "note" | "flat" | "keep"; re: string; arg?: string };
+
+/**
+ * 笔记改名、挪动后，附件文件夹跟着走：folder 能对上「用旧笔记名、旧笔记文件夹套保存位置模板」才算，
+ * 返回用新笔记名、新文件夹套出来的位置（{日期} 这些按原来文件夹里的留着）。
+ * 模板里没有 {笔记名}、{笔记文件夹}、也不是 ./ 开头的，或者对不上、算出来一样，都返回 null
+ */
+export function folderForNote(tpl: string, folder: string, old: { note: string; noteFolder: string }, now: { note: string; noteFolder: string }): string | null {
+  const raw = tpl.trim();
+  if (!raw) return null;
+  const rel = raw.startsWith("./") || raw === ".";
+  const body = raw.replace(/^\.\/?/, "");
+  const split = (f: string) => f.split("/").filter((x) => x && x !== "." && x !== "..");
+  // 每段：整段是 {笔记文件夹} 的单独记（它自己是几段路径）；别的段拆成文字和变量
+  const segs: ({ whole: true } | FolderPiece[])[] = [];
+  for (const seg of body.split("/")) {
+    const t = seg.trim();
+    if (!t || t === "." || t === "..") continue;
+    if (/^\{(笔记文件夹|notefolder)\}$/i.test(t)) {
+      segs.push({ whole: true });
+      continue;
+    }
+    const pieces: FolderPiece[] = [];
+    let last = 0;
+    for (const m of seg.matchAll(VAR)) {
+      const [all, key, arg] = m as unknown as [string, string, string | undefined];
+      if (m.index > last) pieces.push({ lit: seg.slice(last, m.index) });
+      last = m.index + all.length;
+      const fmt = dateFormatOf(key, arg);
+      if (fmt !== null) {
+        pieces.push({ kind: "keep", re: dateFormatRe(fmt) });
+        continue;
+      }
+      if (arg !== undefined && !/^\d+$/.test(arg)) {
+        pieces.push({ lit: all });
+        continue;
+      }
+      switch (key.toLowerCase()) {
+        case "笔记名":
+        case "note":
+          pieces.push({ kind: "note", re: "", arg });
+          break;
+        case "笔记文件夹":
+        case "notefolder":
+          pieces.push({ kind: "flat", re: "" });
+          break;
+        case "日期":
+        case "date":
+          pieces.push({ kind: "keep", re: "\\d{8}" });
+          break;
+        case "年":
+        case "year":
+          pieces.push({ kind: "keep", re: "\\d{4}" });
+          break;
+        case "月":
+        case "month":
+        case "日":
+        case "day":
+          pieces.push({ kind: "keep", re: "\\d{2}" });
+          break;
+        default:
+          pieces.push({ lit: all });
+      }
+    }
+    if (last < seg.length) pieces.push({ lit: seg.slice(last) });
+    segs.push(pieces);
+  }
+  const depends = rel || segs.some((s) => !Array.isArray(s) || s.some((p) => "kind" in p && p.kind !== "keep"));
+  if (!depends) return null;
+  // 旧位置的正则：变量都换成分组；一段清洗后是空的就没有这一段（和 renderFolder 一样）
+  let g = 0;
+  const groups: string[][] = [];
+  const reParts: string[] = rel ? split(old.noteFolder).map(escapeRe) : [];
+  for (const s of segs) {
+    if (!Array.isArray(s)) {
+      reParts.push(...split(old.noteFolder).map(escapeRe));
+      groups.push([]);
+      continue;
+    }
+    const names: string[] = [];
+    let marked = "";
+    const frags: string[] = [];
+    for (const p of s) {
+      if ("lit" in p) {
+        marked += p.lit;
+        continue;
+      }
+      const f = p.kind === "note" ? escapeRe(noteInName(old.note, p.arg)) : p.kind === "flat" ? escapeRe(old.noteFolder.replace(/\//g, "-")) : p.re;
+      const name = `f${g++}`;
+      names.push(name);
+      frags.push(`(?<${name}>${f})`);
+      marked += `\uE000${frags.length - 1}\uE000`;
+    }
+    groups.push(names);
+    const clean = sanitize(marked);
+    if (!clean) continue;
+    reParts.push(escapeRe(clean).replace(/\uE000(\d+)\uE000/g, (_a, i: string) => frags[Number(i)]));
+  }
+  const m = new RegExp(`^${reParts.join("/")}$`, "u").exec(folder);
+  if (!m) return null;
+  // 按新笔记名、新文件夹重拼；{日期} 这些用旧位置里对上的那段
+  const out: string[] = rel ? split(now.noteFolder) : [];
+  segs.forEach((s, i) => {
+    if (!Array.isArray(s)) {
+      out.push(...split(now.noteFolder));
+      return;
+    }
+    let k = 0;
+    let text = "";
+    for (const p of s) {
+      if ("lit" in p) {
+        text += p.lit;
+        continue;
+      }
+      const name = groups[i][k++];
+      text += p.kind === "note" ? noteInName(now.note, p.arg) : p.kind === "flat" ? now.noteFolder.replace(/\//g, "-") : (m.groups?.[name] ?? "");
+    }
+    const clean = sanitize(text);
+    if (clean) out.push(clean);
+  });
+  const next = out.join("/");
+  return next !== folder ? next : null;
 }
 
 /* ---------- 日期自定义格式（moment 的常用记号，自己实现：core 不依赖 Obsidian） ---------- */

@@ -9,6 +9,7 @@ import { readingMenuHandler } from "./obsidian/reading-menu";
 import { clickViewHandler } from "./obsidian/click-view";
 import { bumpImageEpoch, markImageChanged, setCaptionAlt } from "./obsidian/render";
 import { DEFAULT_TEMPLATE } from "./core/naming";
+import { followRenames } from "./obsidian/follow";
 import { hookAttachCommand, localize, localizeNote, onPasteOrDrop, type PasteOpts, savePastedFile, savePastedFor } from "./obsidian/paste";
 import { type EditCallbacks, type EditItem, editItems } from "./obsidian/edit-items";
 import { savedNotice } from "./obsidian/edit-modal";
@@ -287,7 +288,10 @@ export default class GogogaImage extends Plugin {
     await initBackups(this.app, pluginDir);
     await initOrigins(this.app, pluginDir);
     await initTiles(this.app, pluginDir);
+    // 笔记改名、挪动：按它生成的附件跟着改名、挪过去
+    const follow = followRenames({ app: this.app, enabled: () => this.settings.paste, template: () => this.settings.template, folder: () => this.settings.folder });
     this.registerEvent(this.app.vault.on("rename", (f, old) => {
+      follow(f, old);
       if (!(f instanceof TFile)) return;
       void renameBackup(old, f);
       void renameOrigin(old, f);

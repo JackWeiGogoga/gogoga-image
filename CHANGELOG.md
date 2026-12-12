@@ -4,6 +4,9 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- Attachments follow their note when it is renamed or moved to another folder (Bilibili feedback, to replace Attachment Management): images named from the naming template take the new note name, attachments whose save location depends on the note (such as `./assets/{note}`, or Obsidian's attachment location under the note's folder) move to the new place, links in the note follow, emptied old folders are removed, and a notice says how many changed. Only attachments used by that note alone are touched: names you chose yourself keep their name, and images also used by other notes or canvases stay put. With "Name pasted and dropped images with a template" off, nothing happens, so another attachment plugin can do it.
+
 ## [0.23.0] - 2026-12-12
 
 ### Added

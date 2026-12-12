@@ -6,7 +6,7 @@
  */
 
 import { type App, MarkdownView, normalizePath, TFile } from "obsidian";
-import { decodeMdPath, findLinks, newTarget, parseRef, relinkCanvas, replaceTarget } from "../core/relink";
+import { decodeMdPath, findLinks, newTarget, parseRef, relativePath, relinkCanvas, replaceTarget } from "../core/relink";
 import { mentions } from "../core/remote";
 import { ensureFolder, folderOf } from "./files";
 
@@ -76,8 +76,18 @@ function resolvable(app: App, target: string, src: string, file: TFile): boolean
   return app.metadataCache.getFirstLinkpathDest(target.replace(/[#^].*$/, ""), src) === file;
 }
 
-function rewrite(app: App, text: string, refs: Ref[], src: string, oldPath: string, file: TFile): string {
+/**
+ * 笔记刚挪过文件夹、Obsidian 没替它改链接（「自动更新内部链接」关着）：它里面的相对路径还是按旧文件夹写的。
+ * staleFolder 是这篇笔记原来的文件夹，这样写的链接按新文件夹重新算相对路径
+ */
+export interface MovedNote {
+  path: string;
+  staleFolder: string;
+}
+
+function rewrite(app: App, text: string, refs: Ref[], src: string, oldPath: string, file: TFile, moved?: MovedNote): string {
   const folder = folderOf(src);
+  const stale = moved && moved.path === src && moved.staleFolder !== folder ? relativePath(moved.staleFolder, oldPath) : null;
   let out = text;
   for (const r of [...refs].sort((a, b) => b.start - a.start)) {
     // 原文不在记下的位置了（这期间改过）：在附近找同样的原文
@@ -86,7 +96,8 @@ function rewrite(app: App, text: string, refs: Ref[], src: string, oldPath: stri
     if (at < 0) continue;
     const ref = parseRef(r.original);
     if (!ref) continue;
-    let target = newTarget(ref, oldPath, file.path, folder);
+    const written = (ref.kind === "md" ? decodeMdPath(ref.raw) : ref.raw).replace(/^\.\//, "");
+    let target = stale !== null && written === stale && written !== oldPath ? relativePath(folder, file.path) : newTarget(ref, oldPath, file.path, folder);
     const check = ref.kind === "md" ? decodeMdPath(target) : target;
     if (!resolvable(app, check, src, file)) target = file.path;
     out = out.slice(0, at) + replaceTarget(r.original, ref, target) + out.slice(at + r.original.length);
@@ -95,7 +106,7 @@ function rewrite(app: App, text: string, refs: Ref[], src: string, oldPath: stri
 }
 
 /** 文件挪到 newPath（文件夹没有就建），笔记、白板里的链接跟着改；返回改了几篇 */
-export async function moveImage(app: App, file: TFile, newPath: string): Promise<number> {
+export async function moveImage(app: App, file: TFile, newPath: string, moved?: MovedNote): Promise<number> {
   const target = normalizePath(newPath);
   if (target === file.path) return 0;
   const oldPath = file.path;
@@ -108,7 +119,7 @@ export async function moveImage(app: App, file: TFile, newPath: string): Promise
   }
   await ensureFolder(app, folderOf(target));
   await app.vault.rename(file, target);
-  return relinkAll(app, refs, canvases, oldPath, file);
+  return relinkAll(app, refs, canvases, oldPath, file, moved);
 }
 
 /**
@@ -131,7 +142,7 @@ export async function mergeImage(app: App, dup: TFile, keep: TFile): Promise<num
 }
 
 /** 把记下的那些链接（原来指向 oldPath）改成指向 file */
-async function relinkAll(app: App, refs: Map<string, Ref[]>, canvases: TFile[], oldPath: string, file: TFile): Promise<number> {
+async function relinkAll(app: App, refs: Map<string, Ref[]>, canvases: TFile[], oldPath: string, file: TFile, moved?: MovedNote): Promise<number> {
   let n = 0;
   for (const [src, list] of refs) {
     const note = app.vault.getAbstractFileByPath(src);
@@ -142,14 +153,14 @@ async function relinkAll(app: App, refs: Map<string, Ref[]>, canvases: TFile[], 
       if (done || !(l.view instanceof MarkdownView) || l.view.file !== note) return;
       const ed = l.view.editor;
       const before = ed.getValue();
-      const after = rewrite(app, before, list, src, oldPath, file);
+      const after = rewrite(app, before, list, src, oldPath, file, moved);
       if (after !== before) {
         const changes = diffRange(before, after);
         ed.transaction({ changes: [{ from: ed.offsetToPos(changes.from), to: ed.offsetToPos(changes.to), text: changes.text }] });
       }
       done = true;
     });
-    if (!done) await app.vault.process(note, (text) => rewrite(app, text, list, src, oldPath, file));
+    if (!done) await app.vault.process(note, (text) => rewrite(app, text, list, src, oldPath, file, moved));
     n++;
   }
   for (const c of canvases) {
