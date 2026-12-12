@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.21.1",
+  "date": "2026-12-12",
+  "zh": "### 修复\n- 同时装了 Media Extended 时，库外图片（file:/// 链接）上方不再多出一个「File URI is not pointing to a media file」的红框。Media Extended 会把所有 file:/// 链接都当成媒体处理；图片已经由本插件显示，这个红框就藏掉了，真正的视频、音频照常由它处理。",
+  "en": "### Fixed\n- With Media Extended installed, images outside the vault (file:/// links) no longer show a \"File URI is not pointing to a media file\" box above them. Media Extended treats every file:/// link as media; since this plugin already shows the image, that box is hidden. Real video and audio are still handled by Media Extended."
+ },
+ {
   "version": "0.21.0",
   "date": "2026-12-11",
   "zh": "### 改进\n- 标注全删了就改回原图（#10）：在标注窗口里把标注都删掉再保存，笔记里的链接改回原图，带标注的那份副本移进回收站，不再留一张和原图一样的副本。\n- 题注和链接里的文字合成一份（#11）：开着「用链接里的文字当题注」时，点图片上的「题注」改的就是链接里的那段文字（`![[图.png|这段]]`），不再另存一份题注，两边不会各写各的。\n\n### 修复\n- 在列表的「- 」后面粘贴图片，图片会另起一行、列表项空着（#12）。现在图片直接接在记号后面，成为这一项的列表图；一次粘几张时，其余各起一项（有序列表序号接着编）。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-09",
   "zh": "### 新增\n- 并排、拼图可以整组缩放（B 站用户反馈）：选中其中一张，拖整组外沿四个角里的任意一个，整组等比缩放并记住宽度；拖回最大，或右键「重置大小」，就恢复排满。\n- 在别的笔记里引用整组图片（B 站用户反馈）：右键图片「复制整组的引用」，会在这组最后一张图那一行末尾加块 ID，并复制 `![[笔记#^id]]`；粘到别的笔记里显示的是整组，排版、题注都跟原笔记一样。整篇嵌入笔记时，里面的并排、拼图也照原样显示。\n- 库外图片 `![](file:///…)` 现在也能排版（B 站用户反馈）：对齐、并排、题注、看大图都能用；裁剪、标注这些会改文件的功能不提供，库外的原图不会被改动。\n\n### 改进\n- 图床插件（Image auto upload、Imgur）不再被当成要停用的冲突插件（B 站用户反馈）：提示里说明，继续用图床只要关掉本插件的「粘贴、拖入图片时按模板命名」和「粘贴时转存网络图片」，并提供一键关掉这两项的按钮；对齐、并排、题注照样能用在图床的图片上。\n\n### 修复\n- 选中图片后，Excalidraw 的「在 Excalidraw 中标注图片」「裁剪图片」命令又能用了（[#7](https://github.com/JackWeiGogoga/gogoga-image/issues/7)）。Excalidraw 把图片换成画板后，这张图的对齐、题注注释行会一起去掉，不会露在笔记里；并排里的一张被换掉时，从并排里拆出来，其余几张照常排列。⌘Z 一步撤回。",
   "en": "### Added\n- Resize a whole side-by-side row or grid: select one of its images and drag any of the four corners around the group. The group scales evenly and remembers its width; drag it back to full size, or use **Reset size** in the right-click menu, to fill the row again.\n- Reuse a whole row or grid in another note: right-click an image and choose **Copy link to the whole group**. This adds a block ID to the group's last image line and copies `![[note#^id]]`. Pasted elsewhere, the group shows with the same layout and caption. Embedding the whole note keeps its rows and grids too.\n- Images outside the vault, written as `![](file:///…)`, are now laid out like other images: alignment, rows, captions and the image viewer all work. Editing tools that would change the file (crop, annotate and so on) are not offered, so the original file is never touched.\n\n### Improved\n- Image host plugins (Image auto upload, Imgur) are no longer flagged as something to turn off. The notice explains that you can keep using the image host by turning off this plugin's paste naming and web image download, and a button turns both off. Layout tools still work on hosted images.\n\n### Fixed\n- Excalidraw's **Annotate image in Excalidraw** and **Crop image** commands work on a selected image again ([#7](https://github.com/JackWeiGogoga/gogoga-image/issues/7)). When Excalidraw swaps the image for its drawing, the image's alignment and caption line is removed so it doesn't show as stray text, and an image taken from a row leaves the rest of the row intact. One Cmd/Ctrl+Z undoes the swap."
- },
- {
-  "version": "0.13.0",
-  "date": "2026-12-09",
-  "zh": "### 新增\n- 统一图片尺寸和对齐（[#6](https://github.com/JackWeiGogoga/gogoga-image/issues/6)）：命令「统一图片尺寸和对齐」、笔记右键菜单「统一本篇图片尺寸和对齐」，选中一段文字后编辑器右键「统一选中图片的尺寸和对齐」只改选中的几行。可以等宽、等高（按每张图的原比例算出宽度，不会拉变形），也可以统一成左对齐、居中、右对齐；窗口里先显示会改动几张。并排、拼图里的图本来就等高铺满，只改对齐；文字环绕的图、列表里的图不改对齐。⌘Z 一步撤回。",
-  "en": "### Added\n- Make image sizes and alignment uniform ([#6](https://github.com/JackWeiGogoga/gogoga-image/issues/6)): the command \"Make image sizes and alignment uniform\", **Make image sizes and alignment uniform in this note** in a note's menu, and, with text selected, **Make selected images uniform in size and alignment** in the editor's right-click menu (only the selected lines change). Give every image the same width or the same height (the width is worked out from each image's own proportions, so nothing is stretched), and/or the same alignment: left, center or right. The window shows how many images will change first. Side-by-side rows and grids already share a height and fill the row, so only their alignment changes; wrapped images and images in lists keep their alignment. One Cmd/Ctrl+Z undoes it all."
  }
 ];
