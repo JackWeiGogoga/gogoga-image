@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.22.1",
+  "date": "2026-12-12",
+  "zh": "### 修复\n- 批量处理、图片库改名、挪文件夹后，引用块里 `>` 后面直接跟 Tab 的那行图片链接没跟着改，笔记里显示「找不到」。这种写法实时预览照样显示成图片，Obsidian 的链接索引里却没有它；现在改链接时也按笔记原文找，代码块里的不动。批量处理「当前笔记」范围也会算上这类图片。",
+  "en": "### Fixed\n- Batch processing, and renaming or moving in the image library, missed image links on callout lines where `>` is followed directly by a tab, leaving \"could not be found\" in the note. Live Preview shows such lines as images, but Obsidian's link index skips them; links are now also found in the note text (code blocks are left alone). Batch processing's \"Current note\" scope counts these images too."
+ },
+ {
   "version": "0.22.0",
   "date": "2026-12-12",
   "zh": "### 新增\n- 图片库可以管理其他附件：顶部下拉选「其他附件」，列出 PDF、音视频、Word / Excel / PPT、压缩包等，能筛出没被引用的、单个或批量改名、移到别的文件夹（笔记、白板里的链接跟着改）、移到回收站。格子里显示文件类型图标，双击打开。判断有没有被引用的规则和图片一样：白板里用到的、笔记原文里提到文件名的都算有用。\n- 图片右键菜单加「反色（黑底变白底）」：黑底变白底、白字变黑字，适合在墨水屏上看黑底截图。和旋转一样直接改原图，改前留备份，能用「恢复编辑前的版本」找回；透明的地方不动。实时预览、阅读视图和脑图里的「编辑图片」都有。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-09",
   "zh": "### 新增\n- 文件名模板里的笔记名、原文件名可以限制长度（B 站用户反馈）：`{笔记名:20}`、`{原名:20}` 只取前 20 个字，比如 `{笔记名:20}-{日期}-{序号}`，笔记名再长文件名也不会太长。截完去掉末尾的空格和连字符；保存文件夹的模板里也能用，批量改名认得出截过的名字。\n- 在 gogoga Mind Map 里编辑图片（B 站用户反馈）：脑图 1.21.0 起，右键节点里的图片有「编辑图片 ▸」，用的就是本插件的裁剪旋转、标注、调整原图尺寸、透视校正、恢复编辑前的版本；在脑图里粘贴的图片也交给本插件命名、转格式，和在 Markdown 里粘贴一样。",
   "en": "### Added\n- Limit the length of the note name and the original name in the file name template (Bilibili feedback): `{note:20}` and `{name:20}` keep only the first 20 characters, e.g. `{note:20}-{date}-{seq}`, so long note names don't make long file names. Trailing spaces and dashes are trimmed. It works in the folder template too, and batch rename recognizes the shortened names.\n- Edit images in gogoga Mind Map (Bilibili feedback): from Mind Map 1.21.0, right-clicking an image in a node offers **Edit image ▸** with this plugin's crop and rotate, annotate, resize original, straighten perspective and restore tools. Images pasted into a mind map are also named and converted by this plugin, as when pasting in Markdown."
- },
- {
-  "version": "0.15.0",
-  "date": "2026-12-09",
-  "zh": "### 新增\n- 点题注就能直接改（B 站用户反馈），不用再先选中图片、点工具条上的题注按钮。并排里点哪张图自己的题注，就改哪一张。\n- 裁剪窗口里的宽、高可以直接输入（B 站用户反馈）。裁剪框左上角不动，不会超出图片；锁定比例时另一边跟着变。每次修改都能 ⌘Z 撤回；在框里按回车只应用数值，不会保存。\n\n### 修复\n- 没设过宽度的图（比如刚粘贴的截图）拖手柄缩放时，图片会跟着鼠标走了（B 站用户反馈）。以前要松手后才一下变小。\n- 标题里的图（比如 `### ![[图.png]]`）现在也能选中、编辑（B 站用户反馈）。在脑图模式下给标题节点粘贴图片，写进笔记的就是这种。改宽度后仍是标题；不能对齐、并排。",
-  "en": "### Added\n- Click a caption to edit it straight away. You no longer need to select the image and then press the caption button. In a row, clicking an image's own caption edits that one.\n- The crop window's width and height can be typed in. The crop box keeps its top-left corner and stays inside the image; with a ratio locked, the other side follows. Each change can be undone with Cmd/Ctrl+Z, and pressing Enter in the box only applies the number.\n\n### Fixed\n- Resizing an image that has no width yet, such as a freshly pasted screenshot, now follows the mouse while you drag. Before, the image only jumped to the new size after you let go.\n- Images inside headings, such as `### ![[image.png]]`, can now be selected and edited. This is what you get when you paste an image onto a heading topic in mind map mode. They stay headings when resized, but can't be aligned or put in rows."
  }
 ];
