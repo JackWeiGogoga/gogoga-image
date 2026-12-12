@@ -8,7 +8,7 @@
  */
 
 import { type App, Modal, normalizePath, Notice, Setting, TFile, TFolder } from "obsidian";
-import { canProcess, type ConvertOpts, type LimitMode, type Target } from "../core/convert";
+import { canProcess, type ConvertOpts, type LimitMode, type Recolor, type Target } from "../core/convert";
 import { readPngText } from "../core/png-meta";
 import { DEFAULT_TEMPLATE, findSame, matchesTemplate, pickName } from "../core/naming";
 import { decodeMdPath, findLinks, parseRef } from "../core/relink";
@@ -143,7 +143,7 @@ export async function renameOne(app: App, f: TFile, template: string, prefer?: T
 
 /** 这次要不要转格式 / 缩小（只改名时不碰图片内容；HEIC、TIFF 本来就要转） */
 function wantsConvert(o: ConvertOpts, f: TFile): boolean {
-  return canProcess(f.extension) && (o.target !== "off" || o.limit.mode !== "off" || /^(heic|heif|tiff?)$/i.test(f.extension));
+  return canProcess(f.extension) && (o.target !== "off" || o.limit.mode !== "off" || (!!o.recolor && o.recolor !== "off") || /^(heic|heif|tiff?)$/i.test(f.extension));
 }
 
 export async function runBatch(app: App, files: TFile[], o: ConvertOpts, progress?: (i: number, n: number) => boolean, rename?: RenameOpts & { prefer?: TFile | null; inPrefer?: Set<string> }): Promise<BatchResult> {
@@ -304,6 +304,12 @@ export class BatchModal extends Modal {
           if (n >= 16) this.o.limit.px = n;
         });
       });
+    new Setting(c).setName(t.batchRecolor).addDropdown((d) =>
+      d
+        .addOptions({ off: t.batchRecolorOff, gray: t.grayscale, invert: t.invert })
+        .setValue(this.o.recolor ?? "off")
+        .onChange((v) => (this.o.recolor = v as Recolor)),
+    );
     let tplRow: Setting | null = null;
     new Setting(c)
       .setName(t.batchRename)
@@ -346,7 +352,8 @@ export class BatchModal extends Modal {
     if (this.running) return;
     let files = filesIn(this.app, this.target, !!this.rename);
     if (files.length === 0) return;
-    if (!this.rename && this.o.target === "off" && this.o.limit.mode === "off" && !files.some((f) => /^(heic|heif|tiff?)$/i.test(f.extension))) {
+    const recolor = !!this.o.recolor && this.o.recolor !== "off";
+    if (!this.rename && !recolor && this.o.target === "off" && this.o.limit.mode === "off" && !files.some((f) => /^(heic|heif|tiff?)$/i.test(f.extension))) {
       new Notice(t.batchNothing);
       return;
     }
@@ -358,7 +365,7 @@ export class BatchModal extends Modal {
     // 改名时按先后编号：当前笔记按在笔记里出现的先后，其他按图片创建时间
     const prefer = this.target.kind === "note" ? this.target.note : null;
     if (this.rename) files = prefer ? orderInNote(this.app, prefer, files, this.target.kind === "note" ? this.target.linked : undefined) : [...files].sort((a, b) => a.stat.ctime - b.stat.ctime);
-    const converting = this.o.target !== "off" || this.o.limit.mode !== "off" || files.some((f) => /^(heic|heif|tiff?)$/i.test(f.extension));
+    const converting = recolor || this.o.target !== "off" || this.o.limit.mode !== "off" || files.some((f) => /^(heic|heif|tiff?)$/i.test(f.extension));
     const r = await runBatch(
       this.app,
       files,

@@ -8,7 +8,7 @@ import { type App, Notice, TFile } from "obsidian";
 import { t } from "../i18n";
 import { AnnotateModal, type AnnotPrefs } from "./annotate-modal";
 import { hasBackup, restoreBackup } from "./backups";
-import { EditModal, quickInvert, quickRotate } from "./edit-modal";
+import { EditModal, quickGray, quickInvert, quickRotate } from "./edit-modal";
 import { canEdit } from "./files";
 import { PerspectiveModal } from "./perspective-modal";
 import { ResizeModal } from "./resize-modal";
@@ -44,6 +44,7 @@ export function editItems(app: App, file: TFile | null, prefs: AnnotPrefStore, c
   for (const [dir, title, icon] of [[-1, t.rotateLeft, "rotate-ccw"], [1, t.rotateRight, "rotate-cw"]] as const)
     items.push({ title, icon, run: () => void quickRotate(app, file, dir).then((ok) => ok && cb.changed()) });
   items.push({ title: t.invert, icon: "contrast", run: () => void quickInvert(app, file).then((ok) => ok && cb.changed()) });
+  items.push({ title: t.grayscale, icon: "droplet-off", run: () => void quickGray(app, file).then((ok) => ok && cb.changed()) });
   items.push({
     title: t.annotate,
     icon: "pencil-line",

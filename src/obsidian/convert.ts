@@ -9,7 +9,7 @@
 
 import { Platform } from "obsidian";
 import UTIF from "utif";
-import { type ConvertOpts, isUndisplayable, mimeOfTarget, normExt, plan, type Target } from "../core/convert";
+import { canProcess, type ConvertOpts, isUndisplayable, mimeOfTarget, normExt, plan, recolorPixels, type Target } from "../core/convert";
 import { t } from "../i18n";
 import { loadBytes } from "./files";
 
@@ -175,7 +175,9 @@ export async function convert(bytes: Uint8Array, ext: string, o: ConvertOpts): P
   const same: Converted = { bytes, ext, changed: false };
   // 先看要不要读：不缩小、不转格式就不读（大图省时间）
   const quick = plan(e, 1, 1, { ...o, limit: { mode: "off", px: 0 } });
-  if (!quick.to && o.limit.mode === "off") return same;
+  // 改颜色：能处理的格式都要读、要重新存（不换格式就按原格式存）
+  const recolor = o.recolor && o.recolor !== "off" && canProcess(e) ? o.recolor : null;
+  if (!quick.to && o.limit.mode === "off" && !recolor) return same;
   let d: Decoded;
   try {
     d = await decode(bytes, e);
@@ -185,16 +187,24 @@ export async function convert(bytes: Uint8Array, ext: string, o: ConvertOpts): P
     return same;
   }
   const p = plan(e, d.w, d.h, o);
-  if (!p.to && !p.size) return same;
+  if (!p.to && !p.size && !recolor) return same;
   const outExt = p.to ?? (e === "bmp" ? "png" : e);
   const target: Exclude<Target, "off"> = outExt === "jpg" ? "jpeg" : outExt === "webp" ? "webp" : "png";
   const size = p.size ?? { w: d.w, h: d.h };
   const c = draw(d, size.w, size.h, target === "jpeg");
+  if (recolor) {
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("no canvas");
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    recolorPixels(data.data, recolor);
+    ctx.putImageData(data, 0, 0);
+  }
   const out = await encode(c, mimeOfTarget(target), o.quality);
   if (!isFormat(out, outExt)) {
     if (isUndisplayable(e)) throw new Error("encode failed");
     return same;
   }
-  if (!p.size && !isUndisplayable(e) && out.byteLength >= bytes.byteLength) return same;
+  // 只是换格式、反而更大了：留原图（改了颜色的照样要存）
+  if (!p.size && !recolor && !isUndisplayable(e) && out.byteLength >= bytes.byteLength) return same;
   return { bytes: out, ext: outExt, w: size.w, h: size.h, changed: true };
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canProcess, fitLimit, legacyQuality, legacyTarget, plan, type ConvertOpts } from "../../src/core/convert";
+import { canProcess, fitLimit, legacyQuality, legacyTarget, plan, recolorPixels, type ConvertOpts } from "../../src/core/convert";
 
 const O = (p: Partial<ConvertOpts> = {}): ConvertOpts => ({ target: "off", quality: 85, lossy: false, limit: { mode: "off", px: 0 }, ...p });
 
@@ -54,4 +54,16 @@ test("旧设置迁移：三档质量换成数值，压缩格式沿用", () => {
   assert.equal(legacyTarget("jpeg"), "jpeg");
   assert.equal(legacyTarget("off"), "off");
   assert.equal(legacyTarget(undefined), "off");
+});
+
+test("改颜色：转灰度按亮度、反色，透明度不动（B 站 鸢鸢本本 2026-12-12）", () => {
+  const px = new Uint8ClampedArray([255, 0, 0, 255, 10, 20, 30, 128, 255, 255, 255, 0]);
+  recolorPixels(px, "gray");
+  assert.deepEqual([...px], [76, 76, 76, 255, 18, 18, 18, 128, 255, 255, 255, 0]);
+  const iv = new Uint8ClampedArray([0, 0, 0, 255, 200, 100, 50, 7]);
+  recolorPixels(iv, "invert");
+  assert.deepEqual([...iv], [255, 255, 255, 255, 55, 155, 205, 7]);
+  const off = new Uint8ClampedArray([1, 2, 3, 4]);
+  recolorPixels(off, "off");
+  assert.deepEqual([...off], [1, 2, 3, 4]);
 });

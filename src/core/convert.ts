@@ -14,7 +14,30 @@ export interface Limit {
   px: number;
 }
 
+/**
+ * 改颜色（只有批量处理用）：gray 转灰度、invert 反色（黑底变白底）；透明度不动。
+ * B 站 鸢鸢本本 2026-12-12：调亮度、对比度这些是修图软件的事，只做这两个一步就完成的
+ */
+export type Recolor = "off" | "gray" | "invert";
+
+/** 按 RGBA 逐像素改颜色。灰度按 Rec.601 亮度（0.299 R + 0.587 G + 0.114 B） */
+export function recolorPixels(px: Uint8ClampedArray | Uint8Array, kind: Recolor): void {
+  if (kind === "off") return;
+  for (let i = 0; i < px.length; i += 4) {
+    if (kind === "invert") {
+      px[i] = 255 - px[i];
+      px[i + 1] = 255 - px[i + 1];
+      px[i + 2] = 255 - px[i + 2];
+    } else {
+      const y = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+      px[i] = px[i + 1] = px[i + 2] = y;
+    }
+  }
+}
+
 export interface ConvertOpts {
+  /** 改颜色（批量处理里选的，不存进设置）；不给 = 不改 */
+  recolor?: Recolor;
   target: Target;
   /** 1～100（PNG 不用） */
   quality: number;
