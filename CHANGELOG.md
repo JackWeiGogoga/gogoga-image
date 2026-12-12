@@ -4,6 +4,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-12
+
 ### Added
 - Attachments follow their note when it is renamed or moved to another folder (Bilibili feedback, to replace Attachment Management): images named from the naming template take the new note name, attachments whose save location depends on the note (such as `./assets/{note}`, or Obsidian's attachment location under the note's folder) move to the new place, links in the note follow, emptied old folders are removed, and a notice says how many changed. Only attachments used by that note alone are touched: names you chose yourself keep their name, and images also used by other notes or canvases stay put. With "Name pasted and dropped images with a template" off, nothing happens, so another attachment plugin can do it.
 
@@ -285,7 +287,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.23.0...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.24.0...HEAD
+[0.24.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.23.0...0.24.0
 [0.23.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.1...0.23.0
 [0.22.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.0...0.22.1
 [0.22.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.1...0.22.0

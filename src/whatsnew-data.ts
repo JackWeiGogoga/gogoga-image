@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.24.0",
+  "date": "2026-12-12",
+  "zh": "### 新增\n- 笔记改名或挪到别的文件夹时，附件跟着走（B 站用户反馈，想用它替代 Attachment Management）：按命名模板起的图片名换成新笔记名，保存位置跟笔记有关的（`./assets/{笔记名}` 这类，或 Obsidian 的附件位置是「当前文件所在文件夹」下的）挪到新位置，笔记里的链接跟着改，挪空的旧文件夹删掉，改完提示一次。只动只被这篇笔记引用的附件：手动起的名字不改名，别的笔记、白板也在用的不动。关掉「粘贴、拖入图片时按模板命名」就不管，交给别的附件插件。",
+  "en": "### Added\n- Attachments follow their note when it is renamed or moved to another folder (Bilibili feedback, to replace Attachment Management): images named from the naming template take the new note name, attachments whose save location depends on the note (such as `./assets/{note}`, or Obsidian's attachment location under the note's folder) move to the new place, links in the note follow, emptied old folders are removed, and a notice says how many changed. Only attachments used by that note alone are touched: names you chose yourself keep their name, and images also used by other notes or canvases stay put. With \"Name pasted and dropped images with a template\" off, nothing happens, so another attachment plugin can do it."
+ },
+ {
   "version": "0.23.0",
   "date": "2026-12-12",
   "zh": "### 新增\n- 图片右键菜单加「转灰度」（B 站用户反馈）：和「反色」一样直接改原图，改前留备份，右键「恢复编辑前的版本」能找回；透明的地方不动。实时预览、阅读视图、脑图的「编辑图片」菜单里都有。\n- 批量处理加「改颜色」：转灰度或反色，当前笔记、文件夹、全库、图片库里选中的图都能一起改。可以只改颜色，也可以同时转格式、缩小、改名；不换格式时按原格式存，原图进回收站。GIF、SVG、标注图不动。\n\n### 改进\n- 粘贴、拖入图片设了转格式却没转时，提示说明原因（微信群反馈「拖图转格式有时成功有时失败」）：JPG、WebP 默认不重新压缩（照片再压一遍会更糊，要转在设置里打开「JPG、WebP 也重新压缩」），转完反而更大的留原图。和「压缩后提示省了多少」用同一个开关，一次几张合成一条。\n- 图片库点选图片不再闪一下（#13）：格子原地换选中状态，不再整片重画；右边预览先显示缩略图，大图加载好再换上。\n- 图片库「移到文件夹」的文件夹候选改用 Obsidian 自己的建议列表（#13），样式跟着主题，能用方向键选；打一个新文件夹名直接按 Enter，还是按打的字挪，不会被换成已有的文件夹。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-11",
   "zh": "### 新增\n- 图片默认居中（B 站反馈）：在插件设置里打开「图片默认居中」，单独一行、没设过对齐的图片就会居中，编辑和阅读视图都生效，粘贴进来的图片直接居中。点过左对齐、右对齐的图片不变，列表和引用里的图片也不动。工具条、改大小的手柄、「从库里插入图片」和「统一图片大小和对齐」都会把居中当成默认。不用装 gogoga 主题；已经在用主题「图片居中」的，两个开关开一个就行。笔记内容不会改，关掉就恢复靠左。",
   "en": "### Added\n- Center images by default (Bilibili feedback): turn on **Center images by default** in the plugin settings, and images on their own line that you haven't aligned are centered, in both editing and reading views. Pasted images are centered right away. Images you set to left or right keep their alignment, and images in lists and quotes stay where they are. The toolbar, the resize handles, Insert image from library and Make image sizes and alignment uniform all treat centered as the default. You don't need the gogoga theme for this; if you use the theme's **Center images** option, either one is enough. Your notes don't change: turn it off and images are left-aligned again."
- },
- {
-  "version": "0.16.1",
-  "date": "2026-12-10",
-  "zh": "### 修复\n- 从网页复制 SVG 图片粘贴到笔记里，图片显示不出来，笔记里还留下一长串 `%22%20viewBox…` 这样的编码（用户反馈）。SVG 里常有 `rgb(…)`、`url(#…)` 这类带括号的写法，以前转存时图片地址在第一个右括号处就断了。现在整张 SVG 会完整存到本地，链接换成本地图片。\n- 转存前会检查 SVG 是否完整。不完整的不保存，原链接留在笔记里，并提示没下载下来。",
-  "en": "### Fixed\n- Pasting an SVG image copied from a web page left a broken image and a long trail of code like `%22%20viewBox…` in the note (user feedback). SVGs often contain parentheses, as in `rgb(…)` or `url(#…)`, and the image address used to be cut off at the first closing parenthesis. The whole SVG is now saved locally and the link points to the local image.\n- SVGs are checked before they are saved. An incomplete one is not saved: the original link stays in the note and a notice says it couldn't be downloaded."
  }
 ];
