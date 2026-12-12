@@ -4,6 +4,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
 ### 新增
 - 图片右键菜单加「转灰度」（B 站用户反馈）：和「反色」一样直接改原图，改前留备份，右键「恢复编辑前的版本」能找回；透明的地方不动。实时预览、阅读视图、脑图的「编辑图片」菜单里都有。
 - 批量处理加「改颜色」：转灰度或反色，当前笔记、文件夹、全库、图片库里选中的图都能一起改。可以只改颜色，也可以同时转格式、缩小、改名；不换格式时按原格式存，原图进回收站。GIF、SVG、标注图不动。
@@ -280,7 +282,8 @@ gogoga Image 的所有重要改动都记在这里。格式参照 [Keep a Changel
 - 清理未引用的图片：先列清单（缩略图、路径、大小），勾选后按 Obsidian 的删除设置移到回收站；白板里用到的、原文提到文件名的、标注图的原图都不会列出来。
 - 大图缩略图：实时预览里离屏幕远的大图先显示缩略图，滚到附近换原图；缩略图存在插件自己的缓存目录，不进笔记和附件夹。
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.23.0...HEAD
+[0.23.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.1...0.23.0
 [0.22.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.0...0.22.1
 [0.22.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.1...0.22.0
 [0.21.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.0...0.21.1

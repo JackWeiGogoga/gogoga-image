@@ -4,6 +4,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
 ### Added
 - "Grayscale" in the image menu (Bilibili feedback): like "Invert colors", it edits the original and keeps a backup you can get back with "Restore version before editing"; transparent areas stay transparent. Available in Live Preview, Reading view and the mind map's Edit image menu.
 - "Colors" in Batch process: turn images to grayscale or invert them, for the current note, a folder, the whole vault or the images selected in the library. Use it on its own or together with converting, shrinking and renaming; without a format change the images keep their format, and the originals go to the trash. GIF, SVG and annotated images are left alone.
@@ -280,7 +282,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.23.0...HEAD
+[0.23.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.1...0.23.0
 [0.22.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.22.0...0.22.1
 [0.22.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.1...0.22.0
 [0.21.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.21.0...0.21.1

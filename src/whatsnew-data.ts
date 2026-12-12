@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.23.0",
+  "date": "2026-12-12",
+  "zh": "### 新增\n- 图片右键菜单加「转灰度」（B 站用户反馈）：和「反色」一样直接改原图，改前留备份，右键「恢复编辑前的版本」能找回；透明的地方不动。实时预览、阅读视图、脑图的「编辑图片」菜单里都有。\n- 批量处理加「改颜色」：转灰度或反色，当前笔记、文件夹、全库、图片库里选中的图都能一起改。可以只改颜色，也可以同时转格式、缩小、改名；不换格式时按原格式存，原图进回收站。GIF、SVG、标注图不动。\n\n### 改进\n- 粘贴、拖入图片设了转格式却没转时，提示说明原因（微信群反馈「拖图转格式有时成功有时失败」）：JPG、WebP 默认不重新压缩（照片再压一遍会更糊，要转在设置里打开「JPG、WebP 也重新压缩」），转完反而更大的留原图。和「压缩后提示省了多少」用同一个开关，一次几张合成一条。\n- 图片库点选图片不再闪一下（#13）：格子原地换选中状态，不再整片重画；右边预览先显示缩略图，大图加载好再换上。\n- 图片库「移到文件夹」的文件夹候选改用 Obsidian 自己的建议列表（#13），样式跟着主题，能用方向键选；打一个新文件夹名直接按 Enter，还是按打的字挪，不会被换成已有的文件夹。",
+  "en": "### Added\n- \"Grayscale\" in the image menu (Bilibili feedback): like \"Invert colors\", it edits the original and keeps a backup you can get back with \"Restore version before editing\"; transparent areas stay transparent. Available in Live Preview, Reading view and the mind map's Edit image menu.\n- \"Colors\" in Batch process: turn images to grayscale or invert them, for the current note, a folder, the whole vault or the images selected in the library. Use it on its own or together with converting, shrinking and renaming; without a format change the images keep their format, and the originals go to the trash. GIF, SVG and annotated images are left alone.\n\n### Improved\n- When a pasted or dropped image is not converted even though a format is set, a notice now says why (WeChat group feedback: \"converting dropped images sometimes works and sometimes doesn't\"). JPG and WebP are not recompressed by default (compressing photos again makes them blurrier; turn on \"Recompress JPG and WebP too\" to convert them), and a result that would be bigger keeps the original. It shares the \"Show how much was saved\" switch, and several images share one notice.\n- Selecting images in the image library no longer flickers (#13): tiles change their selected state in place instead of the whole grid redrawing, and the preview shows the thumbnail first, then the full image once it loads.\n- \"Move to folder\" in the image library now suggests folders with Obsidian's own suggestion list (#13), styled by your theme and navigable with the arrow keys. Typing a new folder name and pressing Enter still moves to what you typed instead of switching to an existing folder."
+ },
+ {
   "version": "0.22.1",
   "date": "2026-12-12",
   "zh": "### 修复\n- 批量处理、图片库改名、挪文件夹后，引用块里 `>` 后面直接跟 Tab 的那行图片链接没跟着改，笔记里显示「找不到」。这种写法实时预览照样显示成图片，Obsidian 的链接索引里却没有它；现在改链接时也按笔记原文找，代码块里的不动。批量处理「当前笔记」范围也会算上这类图片。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-10",
   "zh": "### 修复\n- 从网页复制 SVG 图片粘贴到笔记里，图片显示不出来，笔记里还留下一长串 `%22%20viewBox…` 这样的编码（用户反馈）。SVG 里常有 `rgb(…)`、`url(#…)` 这类带括号的写法，以前转存时图片地址在第一个右括号处就断了。现在整张 SVG 会完整存到本地，链接换成本地图片。\n- 转存前会检查 SVG 是否完整。不完整的不保存，原链接留在笔记里，并提示没下载下来。",
   "en": "### Fixed\n- Pasting an SVG image copied from a web page left a broken image and a long trail of code like `%22%20viewBox…` in the note (user feedback). SVGs often contain parentheses, as in `rgb(…)` or `url(#…)`, and the image address used to be cut off at the first closing parenthesis. The whole SVG is now saved locally and the link points to the local image.\n- SVGs are checked before they are saved. An incomplete one is not saved: the original link stays in the note and a notice says it couldn't be downloaded."
- },
- {
-  "version": "0.16.0",
-  "date": "2026-12-09",
-  "zh": "### 新增\n- 文件名模板里的笔记名、原文件名可以限制长度（B 站用户反馈）：`{笔记名:20}`、`{原名:20}` 只取前 20 个字，比如 `{笔记名:20}-{日期}-{序号}`，笔记名再长文件名也不会太长。截完去掉末尾的空格和连字符；保存文件夹的模板里也能用，批量改名认得出截过的名字。\n- 在 gogoga Mind Map 里编辑图片（B 站用户反馈）：脑图 1.21.0 起，右键节点里的图片有「编辑图片 ▸」，用的就是本插件的裁剪旋转、标注、调整原图尺寸、透视校正、恢复编辑前的版本；在脑图里粘贴的图片也交给本插件命名、转格式，和在 Markdown 里粘贴一样。",
-  "en": "### Added\n- Limit the length of the note name and the original name in the file name template (Bilibili feedback): `{note:20}` and `{name:20}` keep only the first 20 characters, e.g. `{note:20}-{date}-{seq}`, so long note names don't make long file names. Trailing spaces and dashes are trimmed. It works in the folder template too, and batch rename recognizes the shortened names.\n- Edit images in gogoga Mind Map (Bilibili feedback): from Mind Map 1.21.0, right-clicking an image in a node offers **Edit image ▸** with this plugin's crop and rotate, annotate, resize original, straighten perspective and restore tools. Images pasted into a mind map are also named and converted by this plugin, as when pasting in Markdown."
  }
 ];
