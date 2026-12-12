@@ -11,6 +11,7 @@ import { type App, Modal, normalizePath, Notice, Setting, TFile, TFolder } from 
 import { canProcess, type ConvertOpts, type LimitMode, type Target } from "../core/convert";
 import { readPngText } from "../core/png-meta";
 import { DEFAULT_TEMPLATE, findSame, matchesTemplate, pickName } from "../core/naming";
+import { decodeMdPath, findLinks, parseRef } from "../core/relink";
 import { META_KEY } from "../core/shapes";
 import { t } from "../i18n";
 import { fmtSize, IMAGE_EXT } from "./cleanup";
@@ -19,7 +20,8 @@ import { folderOf, freePath, overwriteKeepingTrash, sameBytes } from "./files";
 import { ConfirmModal } from "./library";
 import { mergeImage, moveImage } from "./move";
 
-export type Scope = { kind: "note"; note: TFile } | { kind: "folder"; folder: string } | { kind: "vault" } | { kind: "files"; files: TFile[] };
+/** note 的 linked：原文里扫出来的图（含 Obsidian 索引漏掉的，比如引用块里 > 后面直接跟 Tab 的那行），按出现先后 */
+export type Scope = { kind: "note"; note: TFile; linked?: TFile[] } | { kind: "folder"; folder: string } | { kind: "vault" } | { kind: "files"; files: TFile[] };
 
 export interface BatchResult {
   done: number;
@@ -44,14 +46,31 @@ export function filesIn(app: App, scope: Scope, anyImage = false): TFile[] {
   if (scope.kind === "files") return scope.files.filter(ok);
   if (scope.kind === "note") {
     const targets = app.metadataCache.resolvedLinks[scope.note.path] ?? {};
-    return Object.keys(targets)
+    const fs = Object.keys(targets)
       .map((p) => app.vault.getAbstractFileByPath(p))
       .filter((f): f is TFile => f instanceof TFile && ok(f));
+    for (const f of scope.linked ?? []) if (ok(f) && !fs.includes(f)) fs.push(f);
+    return fs;
   }
   const all = app.vault.getFiles().filter(ok);
   if (scope.kind === "vault") return all;
   const pre = scope.folder.replace(/\/+$/, "");
   return pre ? all.filter((f) => f.path.startsWith(pre + "/")) : all;
+}
+
+/** 笔记原文里链到的文件，按出现先后（补 Obsidian 索引漏掉的） */
+export async function linkedFiles(app: App, note: TFile): Promise<TFile[]> {
+  const text = await app.vault.cachedRead(note);
+  const out: TFile[] = [];
+  for (const l of findLinks(text)) {
+    const ref = parseRef(l.original);
+    if (!ref) continue;
+    const raw = (ref.kind === "md" ? decodeMdPath(ref.raw) : ref.raw).replace(/[#^|].*$/, "").trim();
+    if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw)) continue;
+    const f = app.metadataCache.getFirstLinkpathDest(raw, note.path);
+    if (f && !out.includes(f)) out.push(f);
+  }
+  return out;
 }
 
 async function isAnnotated(app: App, f: TFile): Promise<boolean> {
@@ -76,9 +95,9 @@ export async function processOne(app: App, f: TFile, o: ConvertOpts): Promise<nu
 }
 
 /** 引用这张图的笔记：prefer（批量范围是「当前笔记」）用到它就用它，否则按路径排第一篇（结果稳定） */
-function ownerNote(app: App, f: TFile, prefer?: TFile | null): TFile | null {
+function ownerNote(app: App, f: TFile, prefer?: TFile | null, inPrefer?: Set<string>): TFile | null {
   const links = app.metadataCache.resolvedLinks;
-  if (prefer && links[prefer.path]?.[f.path]) return prefer;
+  if (prefer && (links[prefer.path]?.[f.path] || inPrefer?.has(f.path))) return prefer;
   for (const src of Object.keys(links).sort()) {
     if (!links[src][f.path]) continue;
     const n = app.vault.getAbstractFileByPath(src);
@@ -91,9 +110,9 @@ function ownerNote(app: App, f: TFile, prefer?: TFile | null): TFile | null {
  * 按模板改名一张：改了返回 true；名字已符合模板、模板要笔记名但没有笔记用到它，返回 false。
  * 模板有 {md5}、同文件夹里已有一张内容完全一样的（按模板会撞名的那张）：不改名，记进 dups，返回 false（#4）
  */
-export async function renameOne(app: App, f: TFile, template: string, prefer?: TFile | null, dups?: BatchResult["dups"]): Promise<boolean> {
+export async function renameOne(app: App, f: TFile, template: string, prefer?: TFile | null, dups?: BatchResult["dups"], inPrefer?: Set<string>): Promise<boolean> {
   const tpl = template.trim() || DEFAULT_TEMPLATE;
-  const note = ownerNote(app, f, prefer);
+  const note = ownerNote(app, f, prefer, inPrefer);
   if (!note && /\{(笔记名|note)\}/i.test(tpl)) return false;
   const noteName = note?.basename ?? "";
   const folder = folderOf(f.path);
@@ -127,7 +146,7 @@ function wantsConvert(o: ConvertOpts, f: TFile): boolean {
   return canProcess(f.extension) && (o.target !== "off" || o.limit.mode !== "off" || /^(heic|heif|tiff?)$/i.test(f.extension));
 }
 
-export async function runBatch(app: App, files: TFile[], o: ConvertOpts, progress?: (i: number, n: number) => boolean, rename?: RenameOpts & { prefer?: TFile | null }): Promise<BatchResult> {
+export async function runBatch(app: App, files: TFile[], o: ConvertOpts, progress?: (i: number, n: number) => boolean, rename?: RenameOpts & { prefer?: TFile | null; inPrefer?: Set<string> }): Promise<BatchResult> {
   const r: BatchResult = { done: 0, skipped: 0, failed: [], saved: 0, renamed: 0, nameKept: 0, dups: [] };
   for (let i = 0; i < files.length; i++) {
     if (progress && !progress(i, files.length)) break;
@@ -143,7 +162,7 @@ export async function runBatch(app: App, files: TFile[], o: ConvertOpts, progres
       }
       if (rename) {
         const before = r.dups.length;
-        if (await renameOne(app, f, rename.template, rename.prefer, r.dups)) r.renamed++;
+        if (await renameOne(app, f, rename.template, rename.prefer, r.dups, rename.inPrefer)) r.renamed++;
         else if (r.dups.length === before) r.nameKept++;
       }
     } catch (err) {
@@ -160,6 +179,8 @@ export class BatchModal extends Modal {
   /** 改名：null 是不改 */
   private rename: RenameOpts | null = null;
   private running = false;
+  /** 当前笔记原文里链到的文件（onOpen 时扫） */
+  private linked: TFile[] | undefined;
   private cancelled = false;
   /** 测试用 */
   result: BatchResult | null = null;
@@ -181,6 +202,15 @@ export class BatchModal extends Modal {
     this.modalEl.addClass("ggi-batch");
     this.titleEl.setText(t.batchTitle);
     this.render();
+    // 当前笔记的图：再按原文扫一遍，补上 Obsidian 索引漏掉的
+    if (this.activeNote)
+      void linkedFiles(this.app, this.activeNote).then((fs) => {
+        this.linked = fs;
+        if (this.target.kind === "note" && !this.running) {
+          this.target = { ...this.target, linked: fs };
+          this.render();
+        }
+      });
   }
 
   onClose(): void {
@@ -208,7 +238,7 @@ export class BatchModal extends Modal {
           d.addOption("folder", t.batchScopeFolder);
           d.addOption("vault", t.batchScopeVault);
           d.setValue(this.target.kind).onChange((v) => {
-            this.target = v === "note" && this.activeNote ? { kind: "note", note: this.activeNote } : v === "folder" ? { kind: "folder", folder: "" } : { kind: "vault" };
+            this.target = v === "note" && this.activeNote ? { kind: "note", note: this.activeNote, linked: this.linked } : v === "folder" ? { kind: "folder", folder: "" } : { kind: "vault" };
             folderRow.settingEl.toggle(v === "folder");
             sync();
           });
@@ -327,7 +357,7 @@ export class BatchModal extends Modal {
     bar.show();
     // 改名时按先后编号：当前笔记按在笔记里出现的先后，其他按图片创建时间
     const prefer = this.target.kind === "note" ? this.target.note : null;
-    if (this.rename) files = prefer ? orderInNote(this.app, prefer, files) : [...files].sort((a, b) => a.stat.ctime - b.stat.ctime);
+    if (this.rename) files = prefer ? orderInNote(this.app, prefer, files, this.target.kind === "note" ? this.target.linked : undefined) : [...files].sort((a, b) => a.stat.ctime - b.stat.ctime);
     const converting = this.o.target !== "off" || this.o.limit.mode !== "off" || files.some((f) => /^(heic|heif|tiff?)$/i.test(f.extension));
     const r = await runBatch(
       this.app,
@@ -337,7 +367,7 @@ export class BatchModal extends Modal {
         bar.setText(t.batchProgress(i + 1, n));
         return !this.cancelled;
       },
-      this.rename ? { ...this.rename, prefer } : undefined,
+      this.rename ? { ...this.rename, prefer, inPrefer: this.target.kind === "note" ? new Set((this.target.linked ?? []).map((f) => f.path)) : undefined } : undefined,
     );
     this.result = r;
     this.running = false;
@@ -358,7 +388,9 @@ export class BatchModal extends Modal {
 }
 
 /** 按在笔记里第一次出现的先后排（没出现的放最后） */
-function orderInNote(app: App, note: TFile, files: TFile[]): TFile[] {
+function orderInNote(app: App, note: TFile, files: TFile[], linked?: TFile[]): TFile[] {
+  // 原文扫过的：就按原文的先后（索引漏掉的也排在该在的位置）
+  if (linked) return [...files].sort((a, b) => (linked.indexOf(a) + 1 || 1e9) - (linked.indexOf(b) + 1 || 1e9));
   const cache = app.metadataCache.getFileCache(note);
   const refs = [...(cache?.embeds ?? []), ...(cache?.links ?? [])].sort((a, b) => a.position.start.offset - b.position.start.offset);
   const pos = new Map<string, number>();

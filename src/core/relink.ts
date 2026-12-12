@@ -120,3 +120,23 @@ export function relinkCanvas(json: string, oldPath: string, newPath: string): st
   // Obsidian 自己写白板用制表符缩进
   return JSON.stringify(data, null, "\t");
 }
+
+export interface FoundLink {
+  start: number;
+  end: number;
+  original: string;
+}
+
+/**
+ * 在笔记原文里找链接（![[...]]、[[...]]、![..](...)、[..](...)），``` 代码块和行内代码里的不算。
+ * 补 Obsidian 索引漏掉的：比如引用块里 `>` 后面直接跟 Tab 的那行，实时预览照样显示成图，索引里却没有（B 站 你要相信光哑同期的反馈）
+ */
+export function findLinks(text: string): FoundLink[] {
+  const out: FoundLink[] = [];
+  // 先把代码块、行内代码挖掉（同样长度的空格，位置不变）
+  let masked = text.replace(/^([ \t>]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t>]*\2[^\n]*(?=\n|$)|$)/gm, (m) => m.replace(/[^\n]/g, " "));
+  masked = masked.replace(/(`+)(?!`)[^\n]*?[^`]\1(?!`)|``/g, (m) => " ".repeat(m.length));
+  const re = /!?\[\[[^\]\n]+\]\]|!?\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
+  for (let m = re.exec(masked); m; m = re.exec(masked)) out.push({ start: m.index, end: m.index + m[0].length, original: text.slice(m.index, m.index + m[0].length) });
+  return out;
+}

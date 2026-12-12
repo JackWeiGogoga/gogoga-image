@@ -6,13 +6,50 @@
  */
 
 import { type App, MarkdownView, normalizePath, TFile } from "obsidian";
-import { decodeMdPath, newTarget, parseRef, relinkCanvas, replaceTarget } from "../core/relink";
+import { decodeMdPath, findLinks, newTarget, parseRef, relinkCanvas, replaceTarget } from "../core/relink";
+import { mentions } from "../core/remote";
 import { ensureFolder, folderOf } from "./files";
 
 interface Ref {
   start: number;
   end: number;
   original: string;
+}
+
+/** 批量处理时一张张挪，笔记原文读一次用一阵（按修改时间核对，过一会儿清掉） */
+const texts = new Map<string, { mtime: number; text: string }>();
+let clearTexts = 0;
+async function noteText(app: App, f: TFile): Promise<string> {
+  window.clearTimeout(clearTexts);
+  clearTexts = window.setTimeout(() => texts.clear(), 15000);
+  const c = texts.get(f.path);
+  if (c && c.mtime === f.stat.mtime) return c.text;
+  const text = await app.vault.cachedRead(f);
+  texts.set(f.path, { mtime: f.stat.mtime, text });
+  return text;
+}
+
+/**
+ * Obsidian 索引漏掉的链接（引用块里 `>` 后面直接跟 Tab 的那行：实时预览显示成图，索引里没有）：
+ * 原文里提到这个文件名的笔记扫一遍，指向这张图、又不在索引里的也算上
+ */
+async function textRefs(app: App, file: TFile, known: Map<string, Ref[]>): Promise<void> {
+  for (const note of app.vault.getMarkdownFiles()) {
+    const text = await noteText(app, note);
+    if (!mentions(text, file.path)) continue;
+    const have = known.get(note.path) ?? [];
+    const extra: Ref[] = [];
+    for (const l of findLinks(text)) {
+      if (have.some((r) => r.start < l.end && l.start < r.end)) continue;
+      const ref = parseRef(l.original);
+      if (!ref) continue;
+      const raw = (ref.kind === "md" ? decodeMdPath(ref.raw) : ref.raw).replace(/[#^|].*$/, "").trim();
+      if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw)) continue;
+      if (app.metadataCache.getFirstLinkpathDest(raw, note.path) !== file) continue;
+      extra.push({ start: l.start, end: l.end, original: l.original });
+    }
+    if (extra.length) known.set(note.path, [...have, ...extra]);
+  }
 }
 
 /** 哪些笔记的哪几处链接指向这张图（挪之前调） */
@@ -63,6 +100,7 @@ export async function moveImage(app: App, file: TFile, newPath: string): Promise
   if (target === file.path) return 0;
   const oldPath = file.path;
   const refs = collectRefs(app, file);
+  await textRefs(app, file, refs);
   const canvases: TFile[] = [];
   for (const f of app.vault.getFiles()) {
     if (f.extension !== "canvas") continue;
@@ -81,6 +119,7 @@ export async function mergeImage(app: App, dup: TFile, keep: TFile): Promise<num
   if (dup === keep) return 0;
   const oldPath = dup.path;
   const refs = collectRefs(app, dup);
+  await textRefs(app, dup, refs);
   const canvases: TFile[] = [];
   for (const f of app.vault.getFiles()) {
     if (f.extension !== "canvas") continue;

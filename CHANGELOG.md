@@ -4,6 +4,9 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- Batch processing, and renaming or moving in the image library, missed image links on callout lines where `>` is followed directly by a tab, leaving "could not be found" in the note. Live Preview shows such lines as images, but Obsidian's link index skips them; links are now also found in the note text (code blocks are left alone). Batch processing's "Current note" scope counts these images too.
+
 ## [0.22.0] - 2026-12-12
 
 ### Added
