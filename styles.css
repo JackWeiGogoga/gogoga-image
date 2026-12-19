@@ -171,6 +171,8 @@
 .markdown-source-view.mod-cm6 .cm-content > .ggi-lp[contenteditable="false"], .markdown-source-view.mod-cm6 .cm-content > .ggi-lp { overflow: visible !important; }
 /* 后面的行是 position: relative，会盖在浮动的图上、点不到 */
 .ggi-lp.ggi-wrap-left > .ggi-figure, .ggi-lp.ggi-wrap-right > .ggi-figure { z-index: 1; }
+/* 让占位块从普通文档流的位置开始，留空高度由实时预览计算。 */
+.markdown-source-view.mod-cm6 .cm-content .ggi-wrap-spacer { clear: none; contain: none; overflow: visible; pointer-events: none; }
 /* 图片后面的列表行：Obsidian 算错的悬挂缩进（把旁边浮动的图也算进去了）按列表记号的宽度改，见 live-preview.ts measureLists */
 .markdown-source-view.mod-cm6 .cm-line.ggi-wrap-li { display: flow-root; }
 .markdown-source-view.mod-cm6 .cm-line.ggi-li-fix { text-indent: calc(var(--ggi-li) * -1) !important; padding-inline-start: var(--ggi-li) !important; }

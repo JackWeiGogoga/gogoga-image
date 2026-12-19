@@ -139,13 +139,36 @@ class BlockWidget extends WidgetType {
   }
 }
 
-/** 块的装饰；环绕结束的那一行加类名（量出要空多少，见 wrapPads） */
+/** 把浮动图底下的空白作为独立块交给 CM 计入高度。标题等行可能被浮动图推开，行自身的高度不含这段空白。 */
+class WrapSpacer extends WidgetType {
+  constructor(readonly height: number) {
+    super();
+  }
+
+  eq(other: WrapSpacer): boolean {
+    return this.height === other.height;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const el = view.dom.ownerDocument.createElement("div");
+    el.className = "ggi-wrap-spacer";
+    el.style.height = `${this.height}px`;
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+
+  get estimatedHeight(): number {
+    return this.height;
+  }
+}
+
 function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pads: Map<number, number>, prev?: DecorationSet, lis?: Map<number, number>): DecorationSet {
   if (blocks.length === 0) return Decoration.none;
   const path = state.field(editorInfoField, false)?.file?.path ?? "";
   const doc = state.doc;
   const lines = docLines(doc);
   const items: { from: number; to: number; deco: Decoration }[] = [];
+  const wrapEnds = new Set<number>();
   for (const b of blocks) {
     let lastHeight = -1;
     prev?.between(b.from, b.to, (_f, _t, d) => {
@@ -164,11 +187,7 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
     items.push({ from: b.from, to: b.to, deco: Decoration.replace({ block: true, widget: new BlockWidget(b.block, state.sliceDoc(b.from, b.to), path, host, lastHeight) }) });
     if (b.block.meta.wrap) {
       const end = wrapEnd(lines, b.block, true);
-      if (end >= 0) {
-        const line = docLine(doc, end);
-        const pad = pads.get(line.from) ?? 0;
-        items.push({ from: line.from, to: line.from, deco: Decoration.line({ class: "ggi-wrap-end", attributes: pad > 0 ? { style: `padding-top:${pad}px` } : {} }) });
-      }
+      if (end >= 0) wrapEnds.add(docLine(doc, end).from);
       // 环绕范围里的列表行单独成块（样式里 display: flow-root）：整行排到图旁边，Obsidian 从行首量列表记号算悬挂缩进才对，
       // 子项的缩进也在（普通的行里浮动的图会吃掉左内边距和制表符，缩进全没了）
       const stop = end >= 0 ? docLine(doc, end).number - 1 : doc.lines;
@@ -189,6 +208,9 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
       }
     }
   }
+  for (const from of wrapEnds) {
+    items.push({ from, to: from, deco: Decoration.widget({ block: true, side: -1, widget: new WrapSpacer(pads.get(from) ?? 0) }) });
+  }
   // 图片后面的列表行：Obsidian 按列表记号的位置算悬挂缩进，旁边有浮动的图时把图的宽度也算进去了（第一行钻到图下面、
   // 后面几行缩得很远）；取消环绕后它也不重算。量出来对不上的行按记号本身的宽度改（样式里 !important 盖过它写在行上的）
   for (const [from, px] of lis ?? []) {
@@ -203,7 +225,7 @@ function buildDeco(state: EditorState, blocks: BlockPos[], host: WidgetHost, pad
   return builder.finish();
 }
 
-/** 环绕结束那一行要往下空多少（行首位置 → 像素） */
+/** 环绕结束前的空白高度（行首位置 → 像素） */
 const padEffect = StateEffect.define<Map<number, number>>();
 /** 图片后面缩进算错了的列表行（行首位置 → 列表记号的宽度） */
 const liEffect = StateEffect.define<Map<number, number>>();
@@ -491,35 +513,31 @@ export function livePreviewImages(host: WidgetHost, blocksField: BlocksField): E
     },
   );
 
-  /** 环绕块的浮动部分底下、结束那一行顶上差多少 */
+  /** 从占位块顶部量到浮动外边距框底部。占位块顶部不随自己的高度或下一行的浮动避让变化。 */
   const measurePads = (view: EditorView): Map<number, number> => {
     const pads = new Map<number, number>();
+    const wraps = view.state.field(blocksField).filter((b) => b.block.meta.wrap && !b.block.list);
+    if (wraps.length === 0) return pads;
+
     const old = view.state.field(padsField);
-    for (const b of view.state.field(blocksField)) {
-      if (!b.block.meta.wrap) continue;
-      const end = wrapEnd(docLines(view.state.doc), b.block, true);
+    const spacers = new Map<number, HTMLElement>();
+    for (const el of view.contentDOM.querySelectorAll<HTMLElement>(".ggi-wrap-spacer")) {
+      if (el.closest(".cm-content") === view.contentDOM) spacers.set(view.posAtDOM(el), el);
+    }
+    const doc = view.state.doc;
+    const ex = expanded(doc);
+    for (const b of wraps) {
+      const end = wrapEnd(ex.lines, b.block, true);
       if (end < 0) continue;
-      const line = docLine(view.state.doc, end);
+      const { from } = doc.line(toReal(ex, end) + 1);
+      const spacer = spacers.get(from);
       const fig = host.figureOf(view, b.from);
-      if (!fig) {
-        const keep = old.get(line.from);
-        if (keep) pads.set(line.from, keep);
-        continue;
+      let need = old.get(from) ?? 0;
+      if (spacer && fig) {
+        const mb = parseFloat(getComputedStyle(fig).marginBottom) || 0;
+        need = Math.ceil(fig.getBoundingClientRect().bottom + mb + 4 - spacer.getBoundingClientRect().top);
       }
-      let lineTop: number | null = null;
-      try {
-        const node = view.domAtPos(line.from).node;
-        const el = (node.instanceOf(HTMLElement) ? node : node.parentElement)?.closest<HTMLElement>(".cm-line");
-        // 上边距在行框里面，不会挪动行框的上沿：直接拿上沿比
-        if (el) lineTop = el.getBoundingClientRect().top;
-      } catch {
-        lineTop = null;
-      }
-      if (lineTop === null) continue;
-      // 按浮动的外边距框算（图片下面还有 margin），差一点点第一行就还会被挤窄
-      const mb = parseFloat(getComputedStyle(fig).marginBottom) || 0;
-      const need = Math.ceil(fig.getBoundingClientRect().bottom + mb + 4 - lineTop);
-      if (need > 0) pads.set(line.from, need);
+      if (need > (pads.get(from) ?? 0)) pads.set(from, need);
     }
     return pads;
   };
