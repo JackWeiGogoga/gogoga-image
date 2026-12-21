@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.33.2",
+  "date": "2026-12-21",
+  "zh": "### 修复\n- 实时预览里开启图片文字环绕后，可以正常点击图下正文放置光标，也可以拖动鼠标跨行选择文字。",
+  "en": "### Fixed\n- In Live Preview, you can now click to place the cursor in text below a wrapped image and drag to select it across lines."
+ },
+ {
   "version": "0.33.1",
   "date": "2026-12-19",
   "zh": "### 改进\n- 调大了图片标注的文字字号上限。仍有三档可选，小图的最大档从 28 像素增到 40 像素，约增大 43%。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-13",
   "zh": "### 改进\n- 标注里的文字更好挪了（B 站用户反馈）：用「文字」工具按住写好的文字就能直接拖，点一下才是改字；正在写的文字框，按住虚线框外面一圈也能拖。原来只有「选择」工具能挪。\n- 标注时放大后，用「选择」工具拖空白处就能挪画面，不用再按住空格。\n- 设了「粘贴后的显示宽度」时，比它窄的图按原尺寸显示，不再放大变糊（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）。\n\n### 修复\n- 标注时鼠标移到正在写的文字框上会变成一块白色，挡住下面的图（B 站用户反馈）。现在底色一直透明，虚线框也贴着文字，不再宽出一截。\n- 打开标注窗口时「选择」按钮上多一个圈，看着像选中了它，其实用的是矩形（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）。",
   "en": "### Improved\n- Text annotations are easier to move (user feedback): with the Text tool, press and drag finished text to move it, or click it to edit. While typing, drag the area just outside the dashed box. Before, only the Select tool could move text.\n- When zoomed in while annotating, drag an empty area with the Select tool to move around, without holding Space.\n- With a display width set for pasted images, narrower images now keep their own size instead of being enlarged ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)).\n\n### Fixed\n- The text box turned solid white when the mouse was over it while annotating, hiding the image underneath (user feedback). It now stays transparent, and the dashed box fits the text.\n- Opening the annotation window drew a ring around the Select button, as if it were active, while the Rectangle tool was in use ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14))."
- },
- {
-  "version": "0.27.0",
-  "date": "2026-12-13",
-  "zh": "### 新增\n- 手机、平板上选中图片后，工具条最前面多了一个拖动手柄，手指按住它拖，和电脑上拖图片一样：拖到另一张图左边或右边就并排，拖到两段文字之间就挪过去（用户反馈）。原来手机上在图片上划动只会滚动页面，没法拖去并排。",
-  "en": "### Added\n- On phones and tablets, a selected image's toolbar now starts with a drag grip. Press and drag it just like dragging an image on desktop: drop beside another image to put them side by side, or between paragraphs to move it (user feedback). Before, swiping over an image only scrolled the page, so images couldn't be arranged side by side."
  }
 ];
