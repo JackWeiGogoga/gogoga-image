@@ -15,6 +15,7 @@ import { type EditCallbacks, type EditItem, editItems } from "./obsidian/edit-it
 import { savedNotice } from "./obsidian/edit-modal";
 import { type ConvertOpts, legacyQuality, legacyTarget, type LimitMode, type Target } from "./core/convert";
 import { BatchModal } from "./obsidian/batch";
+import { deleteIgnored, normalizeIgnored, pruneIgnored, renameIgnored } from "./core/cleanup-ignore";
 import { type Filter, LIBRARY_VIEW, type LibraryPrefs, LibraryView } from "./obsidian/library";
 import { InsertModal } from "./obsidian/insert-modal";
 import { hookExcalidraw } from "./obsidian/excalidraw";
@@ -75,9 +76,11 @@ interface Settings {
   lastSeenVersion: string;
   /** 图片库上次的筛选条件（#19），不在设置页里 */
   library?: Partial<LibraryPrefs>;
+  cleanupIgnored: string[];
 }
 
 const DEFAULTS: Settings = {
+  cleanupIgnored: [],
   live: true,
   reading: true,
   captionAlt: false,
@@ -136,6 +139,18 @@ export default class GogogaImage extends Plugin {
   async onload(): Promise<void> {
     const saved = (await this.loadData()) as Partial<Settings> | null;
     this.settings = { ...DEFAULTS, ...saved };
+    this.settings.cleanupIgnored = normalizeIgnored(this.settings.cleanupIgnored);
+    let ignored = new Set(this.settings.cleanupIgnored);
+    const setCleanupIgnored = (paths: string[]): void => {
+      const next = normalizeIgnored(paths);
+      if (next.length === ignored.size && next.every((p) => ignored.has(p))) return;
+      ignored = new Set(next);
+      this.settings.cleanupIgnored = next;
+      void this.saveData(this.settings);
+      for (const leaf of this.app.workspace.getLeavesOfType(LIBRARY_VIEW)) {
+        if (leaf.view instanceof LibraryView) leaf.view.refreshIgnored();
+      }
+    };
     initWhatsNew(this, {
       name: "gogoga Image",
       icon: "image",
@@ -299,6 +314,8 @@ export default class GogogaImage extends Plugin {
           nameTemplate: () => this.settings.template,
           lastMarkdown: () => this.markdownForInsert(),
           lastNote: () => this.noteForLibrary(),
+          cleanupIgnored: () => ignored,
+          setCleanupIgnored,
           libraryPrefs: () => this.settings.library,
           saveLibraryPrefs: (p) => {
             this.settings.library = p;
@@ -322,11 +339,16 @@ export default class GogogaImage extends Plugin {
     // 笔记改名、挪动：按它生成的附件跟着改名、挪过去
     const follow = followRenames({ app: this.app, enabled: () => this.settings.paste, template: () => this.settings.template, folder: () => this.settings.folder });
     this.registerEvent(this.app.vault.on("rename", (f, old) => {
+      if (ignored.size) setCleanupIgnored(renameIgnored(this.settings.cleanupIgnored, old, f.path));
       follow(f, old);
       if (!(f instanceof TFile)) return;
       void renameBackup(old, f);
       void renameOrigin(old, f);
       renameEdits(old, f.path);
+    }));
+
+    this.registerEvent(this.app.vault.on("delete", (f) => {
+      if (ignored.size) setCleanupIgnored(deleteIgnored(this.settings.cleanupIgnored, f.path));
     }));
 
     // 图片改过（裁剪、标注、别处改的）：图片块重画
@@ -343,11 +365,16 @@ export default class GogogaImage extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.checkConflicts();
       // 图改过、删了的缩略图清掉
-      window.setTimeout(() => {
+      const cleanupTimer = window.setTimeout(() => {
+        if (ignored.size) {
+          const files = this.app.vault.getFiles();
+          if (files.length) setCleanupIgnored(pruneIgnored(this.settings.cleanupIgnored, new Set(files.map((f) => f.path))));
+        }
         void pruneThumbs();
         void pruneTiles();
         void pruneBackups();
       }, 5000);
+      this.register(() => window.clearTimeout(cleanupTimer));
       // 原网址要等链接都解析完再清（不然还链着的会被当成没人用）
       let pruned = false;
       const prune = (): void => {

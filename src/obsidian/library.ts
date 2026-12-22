@@ -8,6 +8,7 @@
  */
 
 import { AbstractInputSuggest, type App, debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { addIgnored, removeIgnored } from "../core/cleanup-ignore";
 import type { ConvertOpts } from "../core/convert";
 import { openImageViewer } from "../shared/image-viewer";
 import { renderName, sanitize } from "../core/naming";
@@ -22,7 +23,7 @@ import { cachedTile, knownSize } from "./tiles";
 
 export const LIBRARY_VIEW = "gogoga-image-library";
 
-export type Filter = "all" | "unused" | "used";
+export type Filter = "all" | "unused" | "used" | "ignored";
 export type Sort = "new" | "old" | "big" | "small" | "name" | "refs";
 export type Group = "none" | "folder" | "month" | "type";
 export type Kind = "image" | "other";
@@ -43,6 +44,8 @@ export function iconFor(ext: string): string {
 }
 
 export interface LibraryHost {
+  cleanupIgnored(): ReadonlySet<string>;
+  setCleanupIgnored(paths: string[]): void;
   convertOpts(): ConvertOpts;
   /** 设置里的文件名模板（批量改名用） */
   nameTemplate(): string;
@@ -133,6 +136,7 @@ export class LibraryView extends ItemView {
   private picking = false;
   private list: TFile[] = [];
   private refs = new Map<string, number>();
+  private filterSel!: HTMLSelectElement;
   private unused: Set<string> | null = null;
   private scanning: Promise<void> | null = null;
   private grid!: ImageGrid;
@@ -165,12 +169,13 @@ export class LibraryView extends ItemView {
   }
 
   /** 测试用 */
-  state(): { shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean; note: string; kind: Kind } {
+  state(): { ignored: string[]; shown: string[]; selected: string[]; unused: string[] | null; focus: string | null; groups: string[]; picking: boolean; note: string; kind: Kind } {
     return {
       kind: this.kind,
       note: this.note,
       picking: this.picking,
       shown: this.list.map((f) => f.path),
+      ignored: [...this.host.cleanupIgnored()].sort(),
       selected: [...this.selected],
       unused: this.unused ? [...this.unused].sort() : null,
       focus: this.focus,
@@ -235,7 +240,7 @@ export class LibraryView extends ItemView {
       return s;
     };
     sel<Kind>("ggi-lib-kind", { image: t.kindImages, other: t.kindOther }, () => this.kind, (v) => this.setKind(v, false));
-    sel<Filter>("ggi-lib-filter", { all: t.libraryAll, unused: t.libraryUnused, used: t.libraryUsed }, () => this.filter, (v) => this.setFilter(v, false), false);
+    this.filterSel = sel<Filter>("ggi-lib-filter", { all: t.libraryAll, unused: t.libraryUnused, used: t.libraryUsed, ignored: t.libraryIgnored }, () => this.filter, (v) => this.setFilter(v, false), false);
     sel<Sort>(
       "ggi-lib-sort",
       { new: t.sortNew, old: t.sortOld, big: t.sortBig, small: t.sortSmall, name: t.sortName, refs: t.sortRefs },
@@ -257,7 +262,7 @@ export class LibraryView extends ItemView {
         const d = knownSize(f);
         return (d ? `${d[0]}×${d[1]} · ` : "") + fmtSize(f.stat.size);
       },
-      mark: (f) => (this.unused?.has(f.path) ? t.libraryUnusedMark : null),
+      mark: (f) => this.isIgnored(f) ? t.libraryIgnored : this.unused?.has(f.path) ? t.libraryUnusedMark : null,
       onClick: (f, e) => this.click(f, e),
       onDblClick: (f) => {
         if (!this.picking) this.view(f);
@@ -374,8 +379,6 @@ export class LibraryView extends ItemView {
   /** 切到「未引用」：要先扫一遍全库（读笔记、白板原文） */
   setFilter(f: Filter, rebuild = true): void {
     this.filter = f;
-    const s = this.contentEl.querySelector<HTMLSelectElement>(".ggi-lib-filter");
-    if (s) s.value = f;
     if (f === "unused" && !this.unused) void this.scan();
     if (rebuild) this.rebuild();
   }
@@ -401,9 +404,23 @@ export class LibraryView extends ItemView {
     return this.scanning;
   }
 
+  private isIgnored(f: TFile): boolean {
+    return this.host.cleanupIgnored().has(f.path);
+  }
+
+  refreshIgnored(): void {
+    // 先让 vault 的改名事件把选中路径更新完。
+    queueMicrotask(() => this.rebuild());
+  }
+
   private rebuild(): void {
     if (!this.grid) return;
     const all = allImages(this.app, this.exts());
+    const showIgnored = this.filter === "ignored" || all.some((f) => this.isIgnored(f));
+    const option = this.filterSel.querySelector('option[value="ignored"]');
+    if (showIgnored && !option) this.filterSel.createEl("option", { value: "ignored", text: t.libraryIgnored });
+    if (!showIgnored) option?.remove();
+    this.filterSel.value = this.filter;
     this.refs = new Map();
     for (const targets of Object.values(this.app.metadataCache.resolvedLinks))
       for (const p of Object.keys(targets)) this.refs.set(p, (this.refs.get(p) ?? 0) + 1);
@@ -427,10 +444,18 @@ export class LibraryView extends ItemView {
 
     const words = this.q.toLowerCase().split(/\s+/).filter(Boolean);
     const source = noteFile instanceof TFile ? noteImages(this.app, noteFile, this.exts()) : all;
+    let skipped = 0;
     let list = source.filter((f) => {
       if (this.folder && !f.path.startsWith(this.folder + "/")) return false;
       if (words.length && !words.every((w) => f.path.toLowerCase().includes(w))) return false;
-      if (this.filter === "unused") return !!this.unused?.has(f.path);
+      if (this.filter === "ignored") return this.isIgnored(f);
+      if (this.filter === "unused") {
+        if (!this.unused?.has(f.path)) return false;
+        if (this.isIgnored(f)) {
+          skipped++;
+          return false;
+        }
+      }
       if (this.filter === "used") return (this.refs.get(f.path) ?? 0) > 0;
       return true;
     });
@@ -473,26 +498,31 @@ export class LibraryView extends ItemView {
       }
     }
     this.list = list;
-    const live = new Set(all.map((f) => f.path));
+    const live = new Set((this.filter === "ignored" || this.filter === "unused" ? list : all).map((f) => f.path));
     for (const p of [...this.selected]) if (!live.has(p)) this.selected.delete(p);
     this.order = this.order.filter((p) => this.selected.has(p));
     if (this.focus && !live.has(this.focus)) this.focus = null;
+    if (this.anchor && !live.has(this.anchor)) this.anchor = null;
+    if (this.picking && !this.selected.size) this.setPicking(false);
     this.grid.setEntries(entries);
     const total = list.reduce((s, f) => s + f.stat.size, 0);
     this.countEl.setText((this.kind === "other" ? t.otherCount : t.libraryCount)(list.length, fmtSize(total)));
-    this.renderBanner(list, total);
+    this.renderBanner(list, total, skipped);
     this.renderDetail();
   }
 
-  private renderBanner(list: TFile[], total: number): void {
+  private renderBanner(list: TFile[], total: number, skipped: number): void {
     const b = this.banner;
     if (this.scanning) return;
     b.empty();
-    if (this.filter !== "unused") return void b.hide();
+    if (this.filter !== "unused" && this.filter !== "ignored") return void b.hide();
     b.show();
     const other = this.kind === "other";
-    if (!list.length) return void b.createSpan({ text: other ? t.otherNone : t.cleanupNone });
-    b.createSpan({ text: (other ? t.otherFound : t.cleanupFound)(list.length, fmtSize(total)) });
+    if (this.filter === "ignored") return void b.createSpan({ text: t.libraryIgnoredCount(list.length, other) });
+    if (list.length) b.createSpan({ text: (other ? t.otherFound : t.cleanupFound)(list.length, fmtSize(total)) });
+    else if (!skipped) b.createSpan({ text: other ? t.otherNone : t.cleanupNone });
+    if (skipped) b.createEl("button", { cls: "ggi-lib-show-ignored", text: t.libraryIgnoredCount(skipped, other) }).addEventListener("click", () => this.setFilter("ignored"));
+    if (!list.length) return;
     b.createSpan({ cls: "ggi-lib-banner-hint", text: this.permanent() ? t.cleanupPermanentHint : t.cleanupTrashHint });
     b.createEl("button", { cls: "mod-warning ggi-lib-trash-all", text: this.permanent() ? t.cleanupDelete(list.length) : t.cleanupTrash(list.length) }).addEventListener("click", () =>
       this.trash(list.slice(), true),
@@ -601,6 +631,7 @@ export class LibraryView extends ItemView {
       btn(files.length > 1 ? t.libraryRenameMany : t.libraryRename, "ggi-lib-rename", () => this.rename(files));
       btn(t.libraryMove, "ggi-lib-move", () => this.move(files));
       if (!other) btn(t.batchOpen, "ggi-lib-batch", () => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open());
+      this.ignoreActions(files, btn);
       btn(this.permanent() ? t.libraryDelete : t.libraryTrash, "mod-warning ggi-lib-trash", () => this.trash(files));
     };
     if (picked.length > 1) {
@@ -651,7 +682,7 @@ export class LibraryView extends ItemView {
     // 看本篇笔记时这篇的引用排在前面
     const refs = refsOf(this.app, f).sort((a, b) => Number(b.note.path === this.note) - Number(a.note.path === this.note));
     const head = d.createDiv({ cls: "ggi-lib-refs-head", text: t.libraryRefs(new Set(refs.map((r) => r.note.path)).size) });
-    if (!refs.length) head.setText(this.unused?.has(f.path) || this.unused === null ? t.libraryNoRefs : t.libraryMentioned);
+    if (!refs.length) head.setText(this.isIgnored(f) ? t.libraryIgnoredNoRefs : this.unused?.has(f.path) || this.unused === null ? t.libraryNoRefs : t.libraryMentioned);
     const ul = d.createDiv({ cls: "ggi-lib-refs" });
     for (const r of refs) {
       const a = ul.createEl("a", { cls: "ggi-lib-ref", attr: { href: "#", "data-path": r.note.path, "data-line": String(r.line) } });
@@ -686,6 +717,18 @@ export class LibraryView extends ItemView {
     }
   }
 
+  private ignoreActions(files: TFile[], add: (text: string, cls: string, run: () => void) => void): void {
+    const eligible = files.filter((f) => !this.isIgnored(f) && (this.refs.get(f.path) ?? 0) === 0);
+    const ignored = files.filter((f) => this.isIgnored(f));
+    const update = (items: TFile[], ignore: boolean): void => {
+      const change = ignore ? addIgnored : removeIgnored;
+      this.host.setCleanupIgnored(change([...this.host.cleanupIgnored()], items.map((f) => f.path)));
+      new Notice(ignore ? t.libraryIgnoreDone : t.libraryUnignoreDone);
+    };
+    if (eligible.length) add(t.libraryIgnore, "ggi-lib-ignore", () => update(eligible, true));
+    if (ignored.length) add(t.libraryUnignore, "ggi-lib-unignore", () => update(ignored, false));
+  }
+
   private contextMenu(e: MouseEvent): void {
     const files = this.picked();
     if (!files.length) return;
@@ -701,6 +744,7 @@ export class LibraryView extends ItemView {
     m.addItem((i) => i.setTitle(files.length > 1 ? t.libraryRenameMany : t.libraryRename).setIcon("pencil").onClick(() => this.rename(files)));
     m.addItem((i) => i.setTitle(t.libraryMove).setIcon("folder-input").onClick(() => this.move(files)));
     if (!other) m.addItem((i) => i.setTitle(t.batchOpen).setIcon("layers").onClick(() => new BatchModal(this.app, this.host.convertOpts(), { kind: "files", files }, null, this.host.nameTemplate()).open()));
+    this.ignoreActions(files, (text, _cls, run) => m.addItem((i) => i.setTitle(text).setIcon("eye-off").onClick(run)));
     if (files.length === 1) this.app.workspace.trigger("file-menu", m, files[0], "gogoga-image-library", this.leaf);
     m.addItem((i) =>
       i
