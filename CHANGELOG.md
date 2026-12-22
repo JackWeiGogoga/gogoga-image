@@ -4,6 +4,11 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-22
+
+### Added
+- In the image library, select one or more unused images or other attachments and choose “Ignore during cleanup” in the details pane or right-click menu. The “Unused” filter skips these files, so neither Select All nor the cleanup button at the top will include them. The banner shows how many files were skipped. Choose “Ignored” in the filter menu to review them and use “Stop ignoring” to include them in cleanup again. The ignore list updates automatically when you rename, move, or delete files.
+
 ## [0.33.2] - 2026-12-21
 
 ### Fixed
@@ -385,7 +390,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.33.2...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.34.0...HEAD
+[0.34.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.33.2...0.34.0
 [0.33.2]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.33.1...0.33.2
 [0.33.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.33.0...0.33.1
 [0.33.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.32.0...0.33.0
