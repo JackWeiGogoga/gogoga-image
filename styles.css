@@ -136,7 +136,7 @@
 .ggi-drop-mark.is-hidden { display: none; }
 
 /* ---------- 看大图（core/image-viewer.ts，和表格、脑图同一份） ---------- */
-.ggi-lightbox { position: fixed; inset: 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; overflow: hidden; background: rgba(0, 0, 0, 0.78); cursor: zoom-out; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ggi-lightbox { position: fixed; inset: var(--overlay-top, 0px) 0 0 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; overflow: hidden; background: rgba(0, 0, 0, 0.78); cursor: zoom-out; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ggi-lightbox img { max-width: 92vw; max-height: 92vh; object-fit: contain; border-radius: 6px; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5); }
 .ggi-lightbox.is-ready img { position: absolute; left: 0; top: 0; width: var(--iv-w) !important; height: var(--iv-h) !important; max-width: none !important; max-height: none !important; margin: 0 !important; transform: translate(var(--iv-x), var(--iv-y)) rotate(var(--iv-r, 0deg)); cursor: zoom-in; }
 /* 没读到尺寸时旋转：绕中心转，转了 90°、270° 的最大宽高对调 */
@@ -144,11 +144,11 @@
 .ggi-lightbox.is-turned:not(.is-ready) img { max-width: 92vh !important; max-height: 92vw !important; }
 .ggi-lightbox.is-pannable img { cursor: grab; }
 .ggi-lightbox.is-dragging, .ggi-lightbox.is-dragging img { cursor: grabbing; }
-.ggi-lightbox > button.ggi-lightbox-close.ggi-lightbox-close { position: absolute; top: calc(12px + max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px))); right: calc(12px + max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px))); z-index: 1; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 24px; line-height: 36px; text-align: center; cursor: pointer; }
+.ggi-lightbox > button.ggi-lightbox-close.ggi-lightbox-close { position: absolute; top: calc(12px + var(--overlay-controls-top, 0px) + max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px))); right: calc(12px + max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px))); z-index: 1; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 24px; line-height: 36px; text-align: center; cursor: pointer; }
 .ggi-lightbox > button.ggi-lightbox-close.ggi-lightbox-close:hover { background: rgba(0, 0, 0, 0.8); }
 .is-mobile .ggi-lightbox > button.ggi-lightbox-close.ggi-lightbox-close { width: 44px; height: 44px; line-height: 44px; }
 /* 旋转按钮：关闭按钮左边 */
-.ggi-lightbox > button.ggi-lightbox-rotate.ggi-lightbox-rotate { position: absolute; top: calc(12px + max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px))); right: calc(56px + max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px))); z-index: 1; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; }
+.ggi-lightbox > button.ggi-lightbox-rotate.ggi-lightbox-rotate { position: absolute; top: calc(12px + var(--overlay-controls-top, 0px) + max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px))); right: calc(56px + max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px))); z-index: 1; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; }
 .ggi-lightbox > button.ggi-lightbox-rotate.ggi-lightbox-rotate:hover { background: rgba(0, 0, 0, 0.8); }
 .is-mobile .ggi-lightbox > button.ggi-lightbox-rotate.ggi-lightbox-rotate { right: calc(64px + max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px))); width: 44px; height: 44px; }
 /* 一组图切换：电脑上箭头在左右两边、右下角「3 / 7」 */
