@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.34.1",
+  "date": "2026-12-24",
+  "zh": "### 修复\n- 修复在 Obsidian 1.16 及以上版本中看大图时，按钮可能被官方界面遮挡的问题（#22）：手机端开启原生界面时自动隐藏顶部和底部原生栏，Windows/Linux 下关闭和旋转按钮会自动避开标题栏与窗口控制按钮，并修正标题栏偏移下的缩放定位。",
+  "en": "### Fixed\n- Fixed an issue where image viewer buttons could be covered by Obsidian 1.16+ UI (#22): native top and bottom bars now hide automatically on mobile when native interface is enabled, close and rotate buttons clear the titlebar and window controls on Windows and Linux, and zoom/double-click positioning stays aligned when offset below the titlebar."
+ },
+ {
   "version": "0.34.0",
   "date": "2026-12-22",
   "zh": "### 新增\n- 图片库支持「清理时忽略」：在详情区或右键菜单可以把未引用的图片或其他附件设为忽略（支持单选和多选）。筛「未引用」时会自动跳过已忽略的文件，顶部一键清理和全选也不会删到它们；横幅里会显示已忽略的数量，筛选下拉里也会出现「已忽略」，随时可以查看并取消忽略。文件改名、移文件夹或删除时忽略记录会自动跟着更新。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-13",
   "zh": "### 修复\n- 和 Outliner 插件一起用时，列表里的图片、列表上面的图片点了选不中（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）。\n- 标注窗口里写完文字、再按 Esc 取消选中时，「选择」按钮上又多一个圈（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）。",
   "en": "### Fixed\n- With the Outliner plugin on, images inside a list or right above one could not be selected ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)).\n- In the annotation window, the \"Select\" button got an extra ring again when pressing Esc after writing a text ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14))."
- },
- {
-  "version": "0.29.0",
-  "date": "2026-12-13",
-  "zh": "### 新增\n- 标注过的图右键多了「恢复成原图」（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）：确认后，用到它的链接都改回标注前的原图，带标注的那张移进回收站。工具条「更多」和阅读视图的右键菜单里也有。原来要打开标注窗口把标注全删掉再保存。\n- 标注能多选了（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）：用「选择」工具按住 Shift 点选几个，或按 ⌘A / Ctrl+A 全选，一起挪动、改颜色、改粗细、删除，撤销算一步。",
-  "en": "### Added\n- Right-click an annotated image and choose \"Revert to original\" ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)): after you confirm, every link to it goes back to the image before annotation, and the annotated copy moves to the trash. It is also in the toolbar's More menu and in reading view. Before, you had to delete every annotation and save.\n- Select several annotations ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)): hold Shift and click with the Select tool, or press ⌘A / Ctrl+A for all, then move, recolor, resize or delete them together as one undo step."
  }
 ];
