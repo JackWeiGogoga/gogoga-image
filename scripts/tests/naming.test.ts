@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { hasInput, md5, noteTitle, pickName, renderName, sanitize } from "../../src/core/naming";
-import { matchesTemplate, renderFolder } from "../../src/core/naming";
+import { findSame, hasInput, md5, noteTitle, pickName, renderName, sanitize } from "../../src/core/naming";
+import { matchesTemplate, renderFolder, resolveAttachmentFolder } from "../../src/core/naming";
 
 const D = new Date(2026, 11, 3, 9, 5, 7);
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -220,4 +220,58 @@ test("画板的 {笔记名}：去掉末尾的 .excalidraw", () => {
   assert.equal(noteTitle("excalidraw"), "excalidraw");
   assert.equal(noteTitle(".excalidraw"), ".excalidraw");
   assert.equal(noteTitle("a.excalidraw 说明"), "a.excalidraw 说明");
+});
+
+test("无笔记时命名：空 {笔记名} 连同多余分隔符去掉，整体为空时回退原名或 image", async () => {
+  const v = (orig = "image", input?: string) => ({ note: "", date: D, orig, input });
+  assert.equal(renderName("{笔记名}-{日期}-{序号}", v(), 1), "20261203-01");
+  assert.equal(renderName("{日期}-{note}-{序号}", v(), 2), "20261203-02");
+  assert.equal(renderName("{日期}-{笔记名}", v(), 1), "20261203");
+  assert.equal(renderName("{笔记名:20}_{日期}_{序号}", v(), 3), "20261203_03");
+  assert.equal(renderName("{笔记名}-{笔记名}", v("photo"), 1), "photo");
+  assert.equal(renderName("{笔记名}-{笔记名}", v(""), 1), "image");
+  assert.equal(renderName("图-{笔记名}-{笔记名}", v("photo"), 1), "图");
+  assert.equal(renderName("{笔记名}-{输入}-{序号}", v("photo", ""), 4), "04");
+  assert.equal(renderName("{笔记名}-{输入}-{序号}", v("photo", "海边"), 4), "海边-04");
+  assert.equal(renderName("{输入}-{笔记名}-{序号}", v("photo", ""), 5), "05");
+  assert.equal(renderName("{笔记名}", v("我的/照片:1"), 1), "我的-照片-1");
+  assert.equal(renderName("{笔记名}", v(""), 1), "image");
+  assert.equal(renderName("{笔记名}", v("image"), 1), "image");
+  assert.equal(renderName("{笔记名} {日期}", { note: "   ", date: D, orig: "photo" }, 1), "20261203");
+  // pickName / findSame 配合空 note
+  const taken = new Set(["20261203-01"]);
+  assert.equal(pickName("{笔记名}-{日期}-{序号}", v(), (b) => taken.has(b)), "20261203-02");
+  const bytes = enc("same-bytes");
+  const hash8 = md5(bytes).slice(0, 8);
+  const existing = `20261203-${hash8}`;
+  const found = await findSame("{笔记名}-{日期}-{md5:8}", { note: "", date: D, orig: "image", bytes }, (b) => (b === existing ? b : null), async () => true);
+  assert.equal(found, existing);
+});
+
+test("无笔记时保存文件夹：空 {笔记名} / {笔记文件夹} 不留多余斜杠和分隔符", () => {
+  const empty = { note: "", noteFolder: "", date: D };
+  assert.equal(renderFolder("assets/{笔记名}", empty), "assets");
+  assert.equal(renderFolder("assets/{笔记名}-{年}", empty), "assets/2026");
+  assert.equal(renderFolder("assets/{年}-{笔记名}-{月}", empty), "assets/2026-12");
+  assert.equal(renderFolder("assets/{笔记文件夹}-图", empty), "assets/图");
+  assert.equal(renderFolder("./assets/{笔记名}", empty), "assets");
+  assert.equal(renderFolder("./", empty), "");
+  assert.equal(renderFolder("{笔记名}", empty), "");
+  assert.equal(renderFolder("../{笔记名}/img", empty), "img");
+  assert.equal(renderFolder("{笔记文件夹}/img/{年}/{月}", empty), "img/2026/12");
+});
+
+test("resolveAttachmentFolder：规范化 Obsidian attachmentFolderPath", () => {
+  assert.equal(resolveAttachmentFolder(""), "");
+  assert.equal(resolveAttachmentFolder("/"), "");
+  assert.equal(resolveAttachmentFolder("."), "");
+  assert.equal(resolveAttachmentFolder("./"), "");
+  assert.equal(resolveAttachmentFolder("./assets"), "assets");
+  assert.equal(resolveAttachmentFolder("./assets/img/"), "assets/img");
+  assert.equal(resolveAttachmentFolder("attachments"), "attachments");
+  assert.equal(resolveAttachmentFolder("/attachments/sub/"), "attachments/sub");
+  assert.equal(resolveAttachmentFolder("../outside/img"), "outside/img");
+  assert.equal(resolveAttachmentFolder("a\\b"), "a/b");
+  assert.equal(resolveAttachmentFolder(undefined), "");
+  assert.equal(resolveAttachmentFolder(null), "");
 });

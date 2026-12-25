@@ -312,6 +312,7 @@ export default class GogogaImage extends Plugin {
         new LibraryView(leaf, {
           convertOpts: () => this.convertOpts(),
           nameTemplate: () => this.settings.template,
+          pasteOpts: () => po,
           lastMarkdown: () => this.markdownForInsert(),
           lastNote: () => this.noteForLibrary(),
           cleanupIgnored: () => ignored,

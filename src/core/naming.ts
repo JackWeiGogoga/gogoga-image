@@ -24,21 +24,28 @@ export interface NameVars {
   input?: string;
 }
 
-/** {输入} 连同它两边的分隔符（空格 - _ .）：没填时整段换掉，两边都有分隔符就留一个 */
-const INPUT_SPAN = /([\s\-_.]*)\{(?:输入|prompt|input)(?::\d+)?\}([\s\-_.]*)/giu;
+/** 变量连同它两边的分隔符（空格 - _ .）：值为空时整段换掉，两边都有分隔符就留一个 */
+const INPUT_SPAN = /([\s\-_.]*)\{(?:输入|prompt|input)(?::\d+)?\}([\s\-_.]*)/iu;
+const INPUT_SPAN_G = /([\s\-_.]*)\{(?:输入|prompt|input)(?::\d+)?\}([\s\-_.]*)/giu;
+const NOTE_SPAN = /([\s\-_.]*)\{(?:笔记名|note)(?::\d+)?\}([\s\-_.]*)/iu;
+const NOTE_FOLDER_SPAN = /([\s\-_.]*)\{(?:笔记文件夹|notefolder)\}([\s\-_.]*)/iu;
 
 /** 模板里有没有 {输入}：有就粘贴时弹框问 */
 export function hasInput(tpl: string): boolean {
   return /\{(?:输入|prompt|input)(?::\d+)?\}/i.test(tpl);
 }
 
-/** 没填 {输入} 时把它从模板里拿掉：「{日期} {输入}」→「{日期}」，「{日期}-{输入}-{序号}」→「{日期}-{序号}」 */
-function dropEmptyInput(tpl: string, input: string | undefined): string {
-  if (input?.trim()) return tpl;
-  return tpl.replace(INPUT_SPAN, (_all, l: string, r: string, off: number, whole: string) => {
-    const atEdge = off === 0 || off + _all.length === whole.length;
-    return l && r && !atEdge ? l : "";
-  });
+/** 值为空时把对应占位符从模板里拿掉：「{笔记名}-{日期}-{序号}」→「{日期}-{序号}」，「{日期}-{输入}-{序号}」→「{日期}-{序号}」 */
+function dropEmptyVar(tpl: string, span: RegExp, val: string | undefined): string {
+  if (val?.trim()) return tpl;
+  let out = tpl;
+  while (span.test(out)) {
+    out = out.replace(span, (all, l: string, r: string, off: number, whole: string) => {
+      const atEdge = off === 0 || off + all.length === whole.length;
+      return l && r && !atEdge ? l : "";
+    });
+  }
+  return out;
 }
 
 const pad = (n: number, w = 2): string => String(n).padStart(w, "0");
@@ -70,7 +77,7 @@ export function hasSeq(tpl: string): boolean {
 
 /** 按模板拼出文件名（不带扩展名） */
 export function renderName(tpl: string, v: NameVars, seq: number): string {
-  return sanitize(fill(tpl.trim() || DEFAULT_TEMPLATE, v, seq, dateFormatOf)) || "image";
+  return sanitize(fill(tpl.trim() || DEFAULT_TEMPLATE, v, seq, dateFormatOf)) || sanitize(v.orig) || "image";
 }
 
 /** 按模板拼出题注：变量和文件名一样，字符原样保留（冒号、斜杠不换）；空的就是不写题注 */
@@ -90,7 +97,7 @@ function captionDateFormat(key: string, arg?: string): string | null {
 function fill(tpl: string, v: NameVars, seq: number, formatOf: typeof dateFormatOf): string {
   const d = v.date;
   let hash: string | null = null;
-  return dropEmptyInput(tpl, v.input).replace(VAR, (all, key: string, arg?: string) => {
+  return dropEmptyVar(dropEmptyVar(tpl, NOTE_SPAN, v.note), INPUT_SPAN, v.input).replace(VAR, (all, key: string, arg?: string) => {
     const fmt = formatOf(key, arg);
     if (fmt !== null) return formatDate(fmt, d);
     if (arg !== undefined && !/^\d+$/.test(arg)) return all;
@@ -200,7 +207,7 @@ function nameMatcher(tpl: string, note: string): { re: RegExp; notes: { g: strin
   const frags: string[] = [];
   const notes: { g: string; arg?: string }[] = [];
   // {输入} 可能填了也可能没填：连同两边的分隔符整段当一个可有可无的片段
-  const withInput = src.replace(INPUT_SPAN, (all, l: string, r: string, off: number, whole: string) => {
+  const withInput = src.replace(INPUT_SPAN_G, (all, l: string, r: string, off: number, whole: string) => {
     const atEdge = off === 0 || off + all.length === whole.length;
     const lit = (x: string) => escapeRe(x);
     frags.push(`(?:${lit(l)}.+?${lit(r)}|${l && r && !atEdge ? lit(l) : ""})`);
@@ -511,7 +518,8 @@ export function renderFolder(tpl: string, v: FolderVars): string | null {
       parts.push(...v.noteFolder.split("/").filter((x) => x && x !== "." && x !== ".."));
       continue;
     }
-    const out = seg.replace(VAR, (all, key: string, arg?: string) => {
+    const cleanedSeg = dropEmptyVar(dropEmptyVar(seg, NOTE_SPAN, v.note), NOTE_FOLDER_SPAN, v.noteFolder);
+    const out = cleanedSeg.replace(VAR, (all, key: string, arg?: string) => {
       const fmt = dateFormatOf(key, arg);
       if (fmt !== null) return formatDate(fmt, d);
       if (arg !== undefined && !/^\d+$/.test(arg)) return all;
@@ -543,6 +551,22 @@ export function renderFolder(tpl: string, v: FolderVars): string | null {
   }
   if (rel) parts.unshift(...v.noteFolder.split("/").filter((x) => x && x !== "." && x !== ".."));
   return parts.join("/");
+}
+
+/**
+ * 无目标笔记时，把 Obsidian 的 attachmentFolderPath（""、"/"、"."、"./"、"./assets"、"assets/img"）
+ * 规范成库内文件夹路径（库根目录返回 ""），不产生多余斜杠或 ".."
+ */
+export function resolveAttachmentFolder(cfg: unknown): string {
+  if (typeof cfg !== "string") return "";
+  const raw = cfg.trim().replace(/\\/g, "/");
+  if (!raw || raw === "/" || raw === "." || raw === "./") return "";
+  return raw
+    .replace(/^\.\/+/, "")
+    .split("/")
+    .map((s) => s.trim())
+    .filter((s) => s && s !== "." && s !== "..")
+    .join("/");
 }
 
 /** 图片 MIME → 扩展名 */

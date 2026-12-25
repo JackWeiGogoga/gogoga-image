@@ -7,7 +7,7 @@
  * 不做预览、插入、批量转格式，格子里画文件类型图标，双击用 Obsidian 或系统默认程序打开。
  */
 
-import { AbstractInputSuggest, type App, debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { AbstractInputSuggest, type App, debounce, ItemView, MarkdownView, Menu, Modal, Notice, Platform, Scope, setIcon, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import { addIgnored, removeIgnored } from "../core/cleanup-ignore";
 import type { ConvertOpts } from "../core/convert";
 import { openImageViewer } from "../shared/image-viewer";
@@ -19,6 +19,7 @@ import { folderOf } from "./files";
 import { type Entry, fileIcon, ImageGrid } from "./grid";
 import { InsertModal } from "./insert-modal";
 import { moveImage } from "./move";
+import { extOf, type PasteOpts, saveLibraryImages } from "./paste";
 import { cachedTile, knownSize } from "./tiles";
 
 export const LIBRARY_VIEW = "gogoga-image-library";
@@ -49,6 +50,8 @@ export interface LibraryHost {
   convertOpts(): ConvertOpts;
   /** 设置里的文件名模板（批量改名用） */
   nameTemplate(): string;
+  /** 上传、粘贴图片复用 paste.ts 的设置 */
+  pasteOpts(): PasteOpts;
   /** 最近用过的笔记编辑器（插入到笔记用） */
   lastMarkdown(): Promise<MarkdownView | null>;
   /** 最近用过的笔记（「本篇笔记」范围用）；不用加载没打开过的标签页 */
@@ -64,6 +67,12 @@ export interface LibraryPrefs {
   folder: string;
   sort: Sort;
   group: Group;
+}
+
+function isEditableEl(el: Element | null): boolean {
+  if (!el) return false;
+  if (el.closest("input, select, textarea")) return true;
+  return el.instanceOf(HTMLElement) && el.isContentEditable;
 }
 
 const KINDS: readonly Kind[] = ["image", "other"];
@@ -147,6 +156,7 @@ export class LibraryView extends ItemView {
   /** 排序、分组下拉：看本篇笔记时按笔记里的先后排，这两个用不上 */
   private ordered: HTMLSelectElement[] = [];
   private searchEl!: HTMLInputElement;
+  private addQueue: Promise<void> = Promise.resolve();
   private readonly reload = debounce(() => this.rebuild(), 250, true);
 
   constructor(
@@ -251,6 +261,22 @@ export class LibraryView extends ItemView {
     sel<Group>("ggi-lib-group", { none: t.groupNone, folder: t.groupFolder, month: t.groupMonth, type: t.groupType }, () => this.group, (v) => (this.group = v));
     this.ordered.push(this.contentEl.querySelector<HTMLSelectElement>(".ggi-lib-group")!);
     this.countEl = filters.createDiv({ cls: "ggi-lib-count" });
+    const uploadBtn = filters.createEl("button", { cls: "ggi-lib-upload", attr: { type: "button", "aria-label": t.libraryUpload } });
+    setIcon(uploadBtn.createSpan({ cls: "ggi-lib-upload-icon" }), "upload");
+    uploadBtn.createSpan({ text: t.libraryUpload });
+    const uploadInput = bar.createEl("input", {
+      cls: "ggi-lib-upload-input",
+      attr: { type: "file", accept: "image/*", multiple: "true", tabindex: "-1", "aria-hidden": "true" },
+    });
+    uploadBtn.addEventListener("click", () => {
+      uploadInput.value = "";
+      uploadInput.click();
+    });
+    uploadInput.addEventListener("change", () => {
+      const picked = Array.from(uploadInput.files ?? []);
+      uploadInput.value = "";
+      if (picked.length) void this.addFiles(picked);
+    });
     this.banner = root.createDiv({ cls: "ggi-lib-banner" });
     this.banner.hide();
     const body = root.createDiv({ cls: "ggi-lib-body" });
@@ -277,7 +303,17 @@ export class LibraryView extends ItemView {
 
     this.scope = new Scope(this.app.scope);
     // 看大图时快捷键都留给大图（Esc 关大图，别清掉选中、别删图）
-    const viewing = (): boolean => !!activeDocument.querySelector(".ggi-lightbox");
+    const viewing = (): boolean => !!(root.doc.querySelector(".ggi-lightbox") || activeDocument.querySelector(".ggi-lightbox"));
+    this.registerDomEvent(root, "paste", (evt) => {
+      if (evt.defaultPrevented || viewing()) return;
+      if (isEditableEl(evt.target as Element | null) || isEditableEl(root.doc.activeElement)) return;
+      const dt = evt.clipboardData;
+      if (!dt) return;
+      const files = Array.from(dt.files);
+      if (files.length === 0 || files.some((f) => !extOf(f))) return;
+      evt.preventDefault();
+      void this.addFiles(files);
+    });
     this.scope.register(["Mod"], "a", (e) => {
       if (viewing() || (e.target as Node | null)?.instanceOf?.(HTMLInputElement)) return true;
       this.selectPaths(this.list.map((f) => f.path));
@@ -311,6 +347,9 @@ export class LibraryView extends ItemView {
     // 看本篇笔记时跟着切到的笔记走；文件夹下拉里「本篇笔记」的名字也跟着变
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf === this.leaf && !root.contains(root.doc.activeElement) && !root.doc.querySelector(".modal-container")) {
+          root.focus({ preventScroll: true });
+        }
         const f = leaf?.view instanceof MarkdownView ? leaf.view.file : null;
         if (!f) return;
         if (this.note && f.path !== this.note) this.note = f.path;
@@ -366,6 +405,37 @@ export class LibraryView extends ItemView {
     this.focus = this.anchor = null;
     this.setPicking(false);
     if (rebuild) this.rebuild();
+  }
+
+  /** 串行处理上传 / 粘贴，避免并发抢 {序号} 或叠加 {输入} 弹窗 */
+  private addFiles(files: File[]): Promise<void> {
+    const run = (): Promise<void> => this.doAddFiles(files);
+    this.addQueue = this.addQueue.then(run, run);
+    return this.addQueue;
+  }
+
+  private async doAddFiles(files: File[]): Promise<void> {
+    if (!files.length) return;
+    const folderOverride = !this.note && this.folder ? this.folder : undefined;
+    const res = await saveLibraryImages(this.host.pasteOpts(), files, folderOverride);
+    if (res.saved.length) {
+      if (this.kind === "other") {
+        this.setKind("image", false);
+        this.savePrefs();
+      }
+      if (this.unused) {
+        for (const f of res.created) this.unused.add(f.path);
+      }
+      this.rebuild();
+      const visible = res.saved.filter((f) => this.list.includes(f));
+      if (visible.length) {
+        this.selectPaths(visible.map((f) => f.path));
+        this.grid.scrollTo(visible[0]);
+      }
+      new Notice(res.skipped ? t.libraryAddedSkipped(res.saved.length, res.skipped) : t.libraryAdded(res.saved.length));
+    } else if (res.skipped && !res.failed) {
+      new Notice(t.libraryUploadUnsupported);
+    }
   }
 
   private exts(): Set<string> {

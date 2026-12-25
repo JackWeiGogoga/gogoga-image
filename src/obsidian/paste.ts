@@ -6,7 +6,7 @@
 
 import { type App, type Editor, type MarkdownFileInfo, MarkdownView, Notice, requestUrl, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { extOfMime, findSame, type GotSeq, hasInput, type NameVars, noteTitle, pickName, renderCaption, renderFolder, renderName } from "../core/naming";
+import { extOfMime, findSame, type GotSeq, hasInput, type NameVars, noteTitle, pickName, renderCaption, renderFolder, renderName, resolveAttachmentFolder } from "../core/naming";
 import { askInput } from "./input-modal";
 import { type Insertion, planPaste, type Pos, quoteText } from "../core/container";
 import type { ConvertOpts } from "../core/convert";
@@ -73,29 +73,38 @@ export function shrunkNotice(o: PasteOpts, s: Shrunk): void {
   if (lines.length) new Notice(lines.join("\n"), lines.length > 1 || s.lossy || s.failed ? 7000 : 4000);
 }
 
-function extOf(f: File): string | null {
+export function extOf(f: File): string | null {
   const byMime = extOfMime(f.type);
   if (byMime) return byMime;
   const m = IMG_NAME.exec(f.name);
   return m ? m[1].toLowerCase().replace("jpeg", "jpg").replace("tiff", "tif").replace("heif", "heic") : null;
 }
 
-/** 保存到哪个文件夹：设置里写了模板就按模板，否则跟着 Obsidian 的附件位置 */
-export async function saveFolder(o: PasteOpts, note: TFile, date: Date, ext: string): Promise<string> {
-  const noteFolder = note.parent && note.parent.path !== "/" ? note.parent.path : "";
-  const custom = renderFolder(o.folder(), { note: noteTitle(note.basename), noteFolder, date });
+/** 保存到哪个文件夹：给了 folderOverride（图片库当前筛选的具体文件夹）优先用它；否则按模板；空模板跟着 Obsidian 的附件位置 */
+export async function saveFolder(o: PasteOpts, note: TFile | null, date: Date, ext: string, folderOverride?: string): Promise<string> {
+  const override = folderOverride ? resolveAttachmentFolder(folderOverride) : "";
+  if (override) return override;
+  const noteFolder = note?.parent && note.parent.path !== "/" ? note.parent.path : "";
+  const custom = renderFolder(o.folder(), { note: note ? noteTitle(note.basename) : "", noteFolder, date });
   if (custom !== null) return custom;
-  return folderOf(await o.app.fileManager.getAvailablePathForAttachment(`image.${ext}`, note.path));
+  if (note) return folderOf(await o.app.fileManager.getAvailablePathForAttachment(`image.${ext}`, note.path));
+  const vault = o.app.vault as unknown as { getConfig?: (k: string) => unknown };
+  if (typeof vault.getConfig === "function") return resolveAttachmentFolder(vault.getConfig("attachmentFolderPath"));
+  try {
+    return resolveAttachmentFolder(folderOf(await o.app.fileManager.getAvailablePathForAttachment(`image.${ext}`, "")));
+  } catch {
+    return "";
+  }
 }
 
 /** 文件名模板或题注模板里有 {输入} 就弹框问一次（一次几张也只问一次），都没有返回 undefined。caption 是题注模板，不写题注的地方不给 */
-export async function inputFor(o: PasteOpts, note: TFile, date: Date, orig: string, count: number, caption = ""): Promise<string | undefined> {
+export async function inputFor(o: PasteOpts, note: TFile | null, date: Date, orig: string, count: number, caption = ""): Promise<string | undefined> {
   const tpl = o.template();
   const name = hasInput(tpl);
   const cap = hasInput(caption);
   if (!name && !cap) return undefined;
   return askInput(o.app, count, (input) => {
-    const v = { note: noteTitle(note.basename), date, orig: orig || "image", input };
+    const v = { note: note ? noteTitle(note.basename) : "", date, orig: orig || "image", input };
     return { name: name ? renderName(tpl, v, 1) : undefined, caption: cap ? renderCaption(caption, v, 1) : undefined };
   });
 }
@@ -103,10 +112,11 @@ export async function inputFor(o: PasteOpts, note: TFile, date: Date, orig: stri
 /** 存好的图用的变量和 {序号}：题注模板用同一套 */
 export interface Named extends GotSeq {
   vars?: NameVars;
+  reused?: boolean;
 }
 
 /** 存一张图：转格式、缩小（按设置）、按模板命名、放进保存文件夹。named 给了就记下起名用的变量 */
-export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile, date: Date, shrunk?: Shrunk, input?: string, named?: Named): Promise<TFile> {
+export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, orig: string, note: TFile | null, date: Date, shrunk?: Shrunk, input?: string, named?: Named, folderOverride?: string): Promise<TFile> {
   const { app } = o;
   const { bytes, ext, changed, kept } = await convert(raw, rawExt, o.convert());
   if (shrunk && changed && bytes.byteLength < raw.byteLength) {
@@ -115,10 +125,10 @@ export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, o
     shrunk.after += bytes.byteLength;
   }
   if (shrunk && kept) shrunk[kept]++;
-  const folder = await saveFolder(o, note, date, ext);
+  const folder = await saveFolder(o, note, date, ext, folderOverride);
   await ensureFolder(app, folder);
   const at = (b: string) => (folder ? `${folder}/${b}.${ext}` : `${b}.${ext}`);
-  const vars = { note: noteTitle(note.basename), date, orig: orig || "image", bytes, input };
+  const vars = { note: note ? noteTitle(note.basename) : "", date, orig: orig || "image", bytes, input };
   if (named) named.vars = vars;
   // 名字里有 {md5}、同名的那张内容也一样：直接用它，不再存一份带 -2 的（#4）
   const fileAt = (b: string) => {
@@ -126,9 +136,56 @@ export async function saveImage(o: PasteOpts, raw: Uint8Array, rawExt: string, o
     return f instanceof TFile ? f : null;
   };
   const same = await findSame(o.template(), vars, fileAt, (f) => sameBytes(app, f, bytes), named);
-  if (same) return same;
+  if (same) {
+    if (named) named.reused = true;
+    return same;
+  }
   const base = pickName(o.template(), vars, (b) => !!app.vault.getAbstractFileByPath(at(b)), named);
   return app.vault.createBinary(at(base), toBuffer(bytes));
+}
+
+export interface SaveLibraryResult {
+  saved: TFile[];
+  created: TFile[];
+  skipped: number;
+  failed: number;
+}
+
+/**
+ * 图片库上传、粘贴：不依赖「粘贴到笔记时处理」（settings.paste）开关，直接按当前模板和转换设置保存。
+ * 非支持格式的文件跳过并计数；单张失败不影响同一批的其他图片。
+ */
+export async function saveLibraryImages(o: PasteOpts, files: File[], folderOverride?: string): Promise<SaveLibraryResult> {
+  const supported: { file: File; ext: string }[] = [];
+  let skipped = 0;
+  for (const file of files) {
+    const ext = extOf(file);
+    if (ext) supported.push({ file, ext });
+    else skipped++;
+  }
+  if (supported.length === 0) return { saved: [], created: [], skipped, failed: 0 };
+  const date = new Date();
+  const shrunk = newShrunk();
+  const orig0 = supported[0].file.name.replace(/\.[^.]+$/, "");
+  const input = await inputFor(o, null, date, orig0, supported.length);
+  const saved: TFile[] = [];
+  const created: TFile[] = [];
+  let failed = 0;
+  for (const { file, ext } of supported) {
+    try {
+      const named: Named = {};
+      const orig = file.name.replace(/\.[^.]+$/, "");
+      const f = await saveImage(o, new Uint8Array(await file.arrayBuffer()), ext, orig, null, date, shrunk, input, named, folderOverride);
+      saved.push(f);
+      if (!named.reused) created.push(f);
+    } catch (err) {
+      failed++;
+      console.error("[gogoga-image] library save failed", file.name, err);
+      new Notice(t.pasteFailed + String((err as Error)?.message ?? err));
+    }
+  }
+  if (saved.length > 0) shrunkNotice(o, shrunk);
+  return { saved, created, skipped, failed };
 }
 
 /**
