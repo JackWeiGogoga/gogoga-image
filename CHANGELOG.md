@@ -4,6 +4,14 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-25
+
+### Added
+- Upload and paste images directly in the image library (#23): click "Upload images" in the library toolbar to pick one or more local images, or paste images directly into the library to save them into your vault without inserting them into a note. Saved images follow your current file name template (empty `{note}` placeholders and extra separators are removed automatically; if the template uses `{prompt}`, you are asked once) as well as your format conversion, compression, and resize settings. When a specific folder is selected in the library filter, images are saved to that folder first; otherwise they follow your save location template or Obsidian's attachment folder setting. Newly added images appear and are selected right away (including under the "Unused" filter), and pasting images while viewing "Other attachments" switches back to "Images" automatically. Uploading and pasting in the library still work even when "Name pasted and dropped images with a template" is turned off, and pasting is left alone while typing in the search box or viewing an image full screen.
+
+### Fixed
+- Fixed an issue on Obsidian 1.16+ where, when Excalidraw loaded or was re-enabled after gogoga Image, Excalidraw's "Annotate image" and "Crop image" commands were unavailable for a selected image in Live Preview, and the layout comment remained in the note after running them in Source mode.
+
 ## [0.34.1] - 2026-12-24
 
 ### Fixed
@@ -395,7 +403,8 @@ All notable changes to gogoga Image are listed here. The format follows [Keep a 
 - Clean up unused images: review a list (thumbnail, path, size) first, then move the ones you tick to the trash per Obsidian's deletion setting. Images used in canvases, mentioned by file name in a note's text, or kept as the original of an annotated image are never listed.
 - Large image thumbnails: in Live Preview, large images far from the screen show a thumbnail and switch to the original as you scroll near; thumbnails live in the plugin's own cache folder, never in your notes or attachments.
 
-[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.34.1...HEAD
+[Unreleased]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.35.0...HEAD
+[0.35.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.34.1...0.35.0
 [0.34.1]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.34.0...0.34.1
 [0.34.0]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.33.2...0.34.0
 [0.33.2]: https://github.com/JackWeiGogoga/gogoga-image/compare/0.33.1...0.33.2

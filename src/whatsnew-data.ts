@@ -1,6 +1,12 @@
 // 构建时由 scripts/gen-whatsnew.mjs 从 CHANGELOG 生成，别直接改
 export const WHATS_NEW: { version: string; date: string; zh: string; en: string }[] = [
  {
+  "version": "0.35.0",
+  "date": "2026-12-25",
+  "zh": "### 新增\n- 图片库支持上传和粘贴图片（#23）：在图片库工具栏点「上传图片」选择一张或多张本机图片，或直接在图片库里粘贴图片，就能把图片直接存进库里而不用先插入笔记。保存时会按当前的文件名模板命名（没有对应笔记时会自动去掉空的 `{笔记名}` 和多余分隔符；模板含 `{输入}` 时会弹框询问）并按设置转换格式、压缩和缩小；当前筛选了具体文件夹时优先存到该文件夹，否则按保存位置模板或 Obsidian 附件位置保存。保存后新图会立即显示并选中，筛「未引用」时也能直接看到；在「其他附件」视图里粘贴图片会自动切回「图片」。即使关掉了笔记里的「粘贴、拖入图片时按模板命名」，图片库里的上传和粘贴依然可用；聚焦搜索框或看大图时粘贴不会被拦截。\n\n### 修复\n- 修复在 Obsidian 1.16 及以上版本中，当 Excalidraw 晚于本插件加载或重新启用时，实时预览选中图片无法调用 Excalidraw 的「标注图片」「裁剪图片」命令，以及在源码模式调用后图片排版注释残留的问题。",
+  "en": "### Added\n- Upload and paste images directly in the image library (#23): click \"Upload images\" in the library toolbar to pick one or more local images, or paste images directly into the library to save them into your vault without inserting them into a note. Saved images follow your current file name template (empty `{note}` placeholders and extra separators are removed automatically; if the template uses `{prompt}`, you are asked once) as well as your format conversion, compression, and resize settings. When a specific folder is selected in the library filter, images are saved to that folder first; otherwise they follow your save location template or Obsidian's attachment folder setting. Newly added images appear and are selected right away (including under the \"Unused\" filter), and pasting images while viewing \"Other attachments\" switches back to \"Images\" automatically. Uploading and pasting in the library still work even when \"Name pasted and dropped images with a template\" is turned off, and pasting is left alone while typing in the search box or viewing an image full screen.\n\n### Fixed\n- Fixed an issue on Obsidian 1.16+ where, when Excalidraw loaded or was re-enabled after gogoga Image, Excalidraw's \"Annotate image\" and \"Crop image\" commands were unavailable for a selected image in Live Preview, and the layout comment remained in the note after running them in Source mode."
+ },
+ {
   "version": "0.34.1",
   "date": "2026-12-24",
   "zh": "### 修复\n- 修复在 Obsidian 1.16 及以上版本中看大图时，按钮可能被官方界面遮挡的问题（#22）：手机端开启原生界面时自动隐藏顶部和底部原生栏，Windows/Linux 下关闭和旋转按钮会自动避开标题栏与窗口控制按钮，并修正标题栏偏移下的缩放定位。",
@@ -53,11 +59,5 @@ export const WHATS_NEW: { version: string; date: string; zh: string; en: string 
   "date": "2026-12-14",
   "zh": "### 改进\n- 冲突提示加了「继续用它，关掉粘贴命名」（B 站用户反馈）：想接着用 Custom Attachment Location 这类附件插件时点一下，粘贴、命名交给它，排版、题注、标注照常用。设置页里也有这个按钮。\n\n### 修复\n- 关掉「粘贴、拖入图片时按模板命名」后，每次启动还是提示和别的附件插件冲突。现在关了就不算冲突；只有也改图片显示的插件才继续提示。",
   "en": "### Changed\n- The conflict notice has a new button, Keep it, turn off paste naming (Bilibili feedback): click it to keep using an attachment plugin such as Custom Attachment Location. That plugin handles pasting and naming, while layout, captions and annotation here keep working. The button is in settings too.\n\n### Fixed\n- With \"Name pasted and dropped images with a template\" off, startup still reported a conflict with other attachment plugins. That no longer counts as a conflict; only plugins that also change how images display are still reported."
- },
- {
-  "version": "0.29.1",
-  "date": "2026-12-13",
-  "zh": "### 修复\n- 和 Outliner 插件一起用时，列表里的图片、列表上面的图片点了选不中（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）。\n- 标注窗口里写完文字、再按 Esc 取消选中时，「选择」按钮上又多一个圈（[#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)）。",
-  "en": "### Fixed\n- With the Outliner plugin on, images inside a list or right above one could not be selected ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14)).\n- In the annotation window, the \"Select\" button got an extra ring again when pressing Esc after writing a text ([#14](https://github.com/JackWeiGogoga/gogoga-image/issues/14))."
  }
 ];
