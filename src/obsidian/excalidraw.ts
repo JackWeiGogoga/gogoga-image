@@ -27,7 +27,8 @@ interface Cmd {
 }
 interface Commands {
   commands: Record<string, Cmd>;
-  addCommand: (cmd: Cmd) => void;
+  addCommand?: (cmd: Cmd, ...rest: unknown[]) => unknown;
+  addPluginCommand?: (cmd: Cmd, ...rest: unknown[]) => unknown;
 }
 
 export interface ExcalidrawOpts {
@@ -108,7 +109,7 @@ function intercept(editor: Editor, line: number): () => void {
 
 export function hookExcalidraw(o: ExcalidrawOpts): () => void {
   const cmds = (o.app as unknown as { commands?: Commands }).commands;
-  if (!cmds?.commands || typeof cmds.addCommand !== "function") return () => {};
+  if (!cmds?.commands) return () => {};
   const pending = new Set<() => void>();
 
   const wrap = (cmd: Cmd | undefined) => {
@@ -140,17 +141,31 @@ export function hookExcalidraw(o: ExcalidrawOpts): () => void {
   };
 
   for (const id of IDS) wrap(cmds.commands[id]);
-  // Excalidraw 比我们晚启用（或停用后再启用）时，命令是后来加的
-  const origAdd = cmds.addCommand;
-  const add = function (this: unknown, cmd: Cmd) {
-    const r = origAdd.call(this, cmd);
-    wrap(cmds.commands[cmd.id]);
-    return r;
+  // Excalidraw 比我们晚启用（或停用后再启用）时，命令是后来加的；Obsidian 1.16+ 的 Plugin.addCommand 直接调 addPluginCommand
+  let live = true;
+  const unhooks: (() => void)[] = [];
+  const hookAdd = (key: "addCommand" | "addPluginCommand"): void => {
+    const orig = cmds[key];
+    if (typeof orig !== "function") return;
+    const own = Object.prototype.hasOwnProperty.call(cmds, key);
+    const add = function (this: unknown, cmd: Cmd, ...rest: unknown[]) {
+      const r = orig.call(this, cmd, ...rest);
+      if (live && cmd?.id) wrap(cmds.commands[cmd.id]);
+      return r;
+    };
+    cmds[key] = add;
+    unhooks.push(() => {
+      if (cmds[key] !== add) return;
+      if (own) cmds[key] = orig;
+      else delete cmds[key];
+    });
   };
-  cmds.addCommand = add;
+  hookAdd("addCommand");
+  hookAdd("addPluginCommand");
 
   return () => {
-    if (cmds.addCommand === add) cmds.addCommand = origAdd;
+    live = false;
+    unhooks.forEach((f) => f());
     for (const id of IDS) {
       const c = cmds.commands[id];
       if (c?.[WRAPPED]) {

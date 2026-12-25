@@ -480,7 +480,7 @@ async function replaceLinks(app: App, note: TFile, done: Map<string, TFile>): Pr
 
 /* ---------- 「插入附件」命令 ---------- */
 
-type SaveAttachment = (name: string, ext: string, data: ArrayBuffer) => Promise<TFile>;
+type SaveAttachment = (name: string, ext: string, data: ArrayBuffer, ...rest: unknown[]) => Promise<TFile>;
 type EditorCallback = (...args: unknown[]) => unknown;
 const ATTACH_WINDOW = 10 * 60 * 1000;
 
@@ -506,12 +506,12 @@ export function hookAttachCommand(o: PasteOpts): () => void {
     until = Date.now() + ATTACH_WINDOW;
     return origCb?.apply(this, args);
   };
-  const save: SaveAttachment = async function (this: unknown, name, ext, data) {
+  const save: SaveAttachment = async function (this: unknown, name, ext, data, ...rest) {
     const m = live && o.enabled() ? IMG_NAME.exec(`x.${ext}`) : null;
-    if (!m) return origSave.call(this, name, ext, data);
+    if (!m) return origSave.call(this, name, ext, data, ...rest);
     const raw = m[1].toLowerCase().replace("jpeg", "jpg").replace("tiff", "tif").replace("heif", "heic");
     const drawing = activeDrawing(app);
-    if (drawing) return toDrawing(drawing, data, raw, name, () => origSave.call(this, name, ext, data));
+    if (drawing) return toDrawing(drawing, data, raw, name, () => origSave.call(this, name, ext, data, ...rest));
     const note = app.workspace.getActiveFile();
     if (Date.now() < until && note && note.extension === "md") {
       try {
@@ -526,7 +526,7 @@ export function hookAttachCommand(o: PasteOpts): () => void {
         new Notice(t.pasteFailed + String((err as Error)?.message ?? err));
       }
     }
-    return origSave.call(this, name, ext, data);
+    return origSave.call(this, name, ext, data, ...rest);
   };
   if (cmd && origCb) cmd.editorCallback = cb;
   app.saveAttachment = save;
